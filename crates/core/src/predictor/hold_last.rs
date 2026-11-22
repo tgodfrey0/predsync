@@ -1,5 +1,116 @@
 //! Hold-last predictors for numeric and opaque fields.
 
+use super::PredictorError;
+use crate::Value;
+use crate::hash::{FNV1A64_OFFSET, fnv1a64_update, state_hash};
+use alloc::vec::Vec;
+
+/// Hold-last predictor for numeric fields.
+pub struct HoldLastPredictor {
+    window: usize,
+    samples: Vec<(u64, f64)>,
+}
+
+impl HoldLastPredictor {
+    pub const MIN_SAMPLES: usize = 1;
+
+    pub fn new(window: usize) -> Self {
+        Self {
+            window,
+            samples: Vec::with_capacity(window),
+        }
+    }
+
+    pub fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+        if let Some(&(last_t, _)) = self.samples.last()
+            && t <= last_t
+        {
+            return Err(PredictorError::NonMonotonic);
+        }
+        self.samples.push((t, x));
+        if self.samples.len() > self.window {
+            self.samples.remove(0);
+        }
+        Ok(())
+    }
+
+    pub fn reset(&mut self) {
+        self.samples.clear();
+    }
+
+    pub fn samples(&self) -> &[(u64, f64)] {
+        &self.samples
+    }
+
+    pub fn state_hash(&self) -> u64 {
+        state_hash(&self.samples)
+    }
+
+    pub fn predict(&self, _t: u64) -> Option<f64> {
+        self.samples.last().map(|&(_, x)| x)
+    }
+}
+
+/// Hold-last predictor for bool, enum, string and list fields.
+pub struct OpaqueHoldLast {
+    value: Option<Value>,
+}
+
+fn opaque_hash(value: &Value) -> u64 {
+    let mut hash = fnv1a64_update(FNV1A64_OFFSET, &[1]);
+    match value {
+        Value::Scalar(slot) => hash = fnv1a64_update(hash, &slot.0.to_le_bytes()),
+        Value::Str(text) => {
+            hash = fnv1a64_update(hash, &(text.len() as u64).to_le_bytes());
+            for &byte in text.as_bytes() {
+                hash = fnv1a64_update(hash, &u64::from(byte).to_le_bytes());
+            }
+        }
+        Value::List(items) => {
+            hash = fnv1a64_update(hash, &(items.len() as u64).to_le_bytes());
+            for slot in items {
+                hash = fnv1a64_update(hash, &slot.0.to_le_bytes());
+            }
+        }
+    }
+    hash
+}
+
+impl OpaqueHoldLast {
+    pub fn new() -> Self {
+        Self { value: None }
+    }
+
+    pub fn update(&mut self, value: Value) {
+        self.value = Some(value);
+    }
+
+    pub fn reset(&mut self) {
+        self.value = None;
+    }
+
+    pub fn predict(&self) -> Option<&Value> {
+        self.value.as_ref()
+    }
+
+    pub fn matches(&self, value: &Value) -> bool {
+        self.value.as_ref() == Some(value)
+    }
+
+    pub fn state_hash(&self) -> u64 {
+        match &self.value {
+            Some(value) => opaque_hash(value),
+            None => fnv1a64_update(FNV1A64_OFFSET, &[0]),
+        }
+    }
+}
+
+impl Default for OpaqueHoldLast {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

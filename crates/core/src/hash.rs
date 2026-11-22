@@ -2,7 +2,7 @@
 
 const FNV1A32_OFFSET: u32 = 0x811C_9DC5;
 const FNV1A32_PRIME: u32 = 0x0100_0193;
-const FNV1A64_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
+pub const FNV1A64_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
 const FNV1A64_PRIME: u64 = 0x0000_0100_0000_01B3;
 
 /// FNV-1a over 32-bit words.
@@ -14,7 +14,8 @@ pub fn fnv1a32(data: &[u8]) -> u32 {
     hash
 }
 
-fn fnv1a64_update(hash: u64, data: &[u8]) -> u64 {
+/// Add bytes to an in-progress FNV-1a 64-bit hash.
+pub fn fnv1a64_update(hash: u64, data: &[u8]) -> u64 {
     let mut hash = hash;
     for &byte in data {
         hash = (hash ^ u64::from(byte)).wrapping_mul(FNV1A64_PRIME);

@@ -21,5 +21,12 @@
 
 - Done: `crates/core/src/{bits,crc,hash,quant,tol,slot}.rs` with LSB-first bit I/O, CRC-16/IBM-SDLC with a const table, FNV-1a 32/64, message-ID folding and state hashing, `Slot`/`ScalarType`, quantisation/casting/final value, and tolerance checks. `libm` is an unconditional dependency of `predsync-core` as specified.
 - Tests: 25 primitive tests (plus the M0 smoke test) were written first in commit `8f51232` and failed to compile until the modules existed. Test names and CRC/FNV/state-hash constants match the guide and the M1 reference model.
-- Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (28 passed including the three smoke/reference-side crates) and the `thumbv7em-none-eabihf` build all pass. `pixi run check` and `pixi run ci` remain green.
+- Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (28 passed across three crates) and the `thumbv7em-none-eabihf` build all pass. `pixi run check` and `pixi run ci` remain green.
 - Deferred: predictors (M3), schema/compiler front end (M4) and the encoder/decoder (M5–M6); `crates/ffi` / `crates/py` remain placeholders.
+
+## M3. Predictors
+
+- Done: `crates/core/src/predictor/{mod,linear,poly,hold_last}.rs` with `PolyPredictor` aliases for Linear/Quadratic/Cubic, numeric `HoldLastPredictor`, and `OpaqueHoldLast` for bool/enum/string/list fields. The polynomial fit follows Guide §2.7 exactly (time-normalised moments, partial pivoting, Horner evaluation) and returns `None` for insufficient samples, singular pivots or non-finite results. Predictors receive unwrapped tick counts, never `wire_ticks`.
+- Tests: all named M3 tests were written first in commit `6fd3175` and failed to compile until the implementations existed. This includes the mandated opaque `hold_last` cases and bit-exact comparison against every `tests/vectors/predictor_*.json` trace. The trace reader is a small std-only parser in the test module; no disallowed dependencies were added. `predictor_cubic_1.json`'s expected value was corrected to the reference model's bit-exact output (`63.99999999999854`), and the vector README now records that `expect` values are reference outputs.
+- Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (51 core tests plus two crate smoke tests, 53 total) and the `thumbv7em-none-eabihf` build all pass. `pixi run check` and `pixi run ci` remain green.
+- Deferred: schema/compiler front end (M4), encoder/decoder (M5–M6), session API (M7–M10) and bindings (M11–M12).

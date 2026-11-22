@@ -4,6 +4,36 @@ pub mod hold_last;
 pub mod linear;
 pub mod poly;
 
+pub use hold_last::{HoldLastPredictor, OpaqueHoldLast};
+pub use linear::LinearPredictor;
+pub use poly::{CubicPredictor, PolyPredictor, QuadraticPredictor};
+
+/// The predictor kinds allowed in v1 schemas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PredictorKind {
+    Linear,
+    Quadratic,
+    Cubic,
+    HoldLast,
+}
+
+impl PredictorKind {
+    pub const fn min_samples(self) -> usize {
+        match self {
+            Self::Linear => 2,
+            Self::Quadratic => 3,
+            Self::Cubic => 4,
+            Self::HoldLast => 1,
+        }
+    }
+}
+
+/// Errors reported by predictor updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PredictorError {
+    NonMonotonic,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
