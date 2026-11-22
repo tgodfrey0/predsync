@@ -19,3 +19,15 @@ Decision: fix the reset counter only. The reference now increments `since_reset`
 The plan said `differential.rs` should run 10,000 generated traces. Committing them would add tens of megabytes of JSON, make reference-model changes unreviewable, and duplicate the five hand-checked `diff_seed_*.json` golden files. Options considered: commit all traces, generate them at test time with Python, or commit only a manifest and regenerate from a fixed seed range.
 
 Decision: keep the five reviewed seeds as the PR gate and generate the rest from `tests/reference/gen_traces.py --seeds 0..9999`. The script uses a fixed SplitMix64 stream, not Python's `random`, and emits one compact vector per seed so Rust can stream and hash the bytes. It remains Python only because it must call the Python oracle; no additional helper scripts were added. `tests/vectors/traces.manifest.json` records the generator version, seed range, frame count and concatenated SHA-256; the Rust test refuses an unknown manifest version. Every commit runs seeds 0..199 and the reviewed seeds; `pixi run differential-full` runs all 10,000 and verifies the hash, with a nightly Jenkins trigger. No bulk trace files are committed.
+
+## M8: decoder trust observability (resolved)
+
+The no-prediction-from-untrusted-state test needs to know decoder trust *before* a frame is fed. The public API in Guide §2.10 exposes `state_hashes` but not field trust, and probing with a `Predicted` frame would mutate sequence and tick state.
+
+Decision: add one read-only accessor, `Decoder::field_trust(message_index) -> impl Iterator<Item = bool>`, in predictor-field order. It maps the internal `Trusted`/`Unknown`/`ReSync` states to a single trusted flag and returns an empty iterator for an invalid message index, mirroring `state_hashes`. A core unit test pins its reset/gap behaviour. No encoder or decoder mutation path changed.
+
+## M8: recovery and gap-rule cost semantics (resolved)
+
+The plan names `g3_recovery_within_reset_period_on_one_way_link` and asks for extra bytes per frame against loss rate, but it does not say how to count a reset that the channel drops or a divergence that occurs after the last reset in a finite run.
+
+Decision: the recovery test first asserts that committed resets for a slot are no more than `RESET_PERIOD` apart, then asserts that every fresh divergence recovers on the first delivered Reset after it, with elapsed frames bounded by the number of scheduled reset opportunities × `RESET_PERIOD`. Divergences with no later delivered Reset are not observable and are ignored. The late-joiner test observes state-hash equality rather than requiring a particular frame type. The report measures the counterfactual bytes a sender would need if it could force true values during decoder-untrusted windows; actual wire bytes are unchanged because the encoder has no feedback. This keeps the guarantee executable without pretending a lost reset is delivered.
