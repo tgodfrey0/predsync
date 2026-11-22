@@ -1,3 +1,15 @@
+//! YAML parsing, validation and code generation tools.
+
+pub mod validate;
+pub mod yaml;
+
+pub use predsync_schema::{
+    EnumDef, FieldSchema, FieldType, MessageSchema, ParsedSchema, PredictorKind, PredictorSpec,
+    ScalarType, SchemaError, SchemaSet, SyncDefaults, ToleranceMode, ToleranceSpec, Warning,
+    WarningKind,
+};
+pub use yaml::parse_schema;
+
 /// Returns a fixed value used by the M0 scaffolding smoke test.
 pub fn compiler_smoke_value() -> u8 {
     42

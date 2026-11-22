@@ -1,4 +1,4 @@
-use predsync_compiler::{parse_schema, ParsedSchema};
+use predsync_compiler::{ParsedSchema, parse_schema};
 use predsync_core::hash::message_id;
 use predsync_schema::{
     FieldSchema, FieldType, MessageSchema, PredictorKind, ScalarType, SchemaError, SchemaSet,
@@ -140,10 +140,7 @@ fn field_order_preserved() {
 
 #[test]
 fn error_duplicate_field() {
-    let yaml = schema(&[
-        &["name: x", "type: u8"],
-        &["name: x", "type: u16"],
-    ]);
+    let yaml = schema(&[&["name: x", "type: u8"], &["name: x", "type: u16"]]);
     assert_error_kind(&yaml, SchemaError::DuplicateField(0));
 }
 
@@ -236,12 +233,7 @@ fn error_range_without_quantise() {
 
 #[test]
 fn error_invalid_range() {
-    let yaml = schema(&[&[
-        "name: p",
-        "type: f32",
-        "quantise: 0.1",
-        "range: [1.0, 0.0]",
-    ]]);
+    let yaml = schema(&[&["name: p", "type: f32", "quantise: 0.1", "range: [1.0, 0.0]"]]);
     assert_error_kind(&yaml, SchemaError::InvalidRange(0));
 }
 
@@ -411,9 +403,11 @@ fn warning_no_recovery_configured() {
     ]]));
     assert_eq!(parsed.warnings.len(), 1);
     assert_eq!(parsed.warnings[0].kind, WarningKind::NoRecoveryConfigured);
-    assert!(parsed.warnings[0]
-        .message
-        .contains("no recovery on a one-way link beyond the startup Reset"));
+    assert!(
+        parsed.warnings[0]
+            .message
+            .contains("no recovery on a one-way link beyond the startup Reset")
+    );
 }
 
 #[test]
@@ -469,7 +463,10 @@ fn auto_tolerance_is_unsupported_error() {
 fn parse_enum_variants_in_order() {
     let message = message(FULL_SCHEMA);
     assert_eq!(message.enums[0].variants, ["Idle", "Moving", "Fault"]);
-    assert_eq!(message.fields[2].ty, FieldType::Scalar(ScalarType::Enum("Status".into())));
+    assert_eq!(
+        message.fields[2].ty,
+        FieldType::Scalar(ScalarType::Enum("Status".into()))
+    );
 }
 
 #[test]

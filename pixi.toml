@@ -33,6 +33,10 @@ description = "Build all workspace crates"
 cmd = "cargo build -p predsync-core --no-default-features --features alloc --target thumbv7em-none-eabihf"
 description = "Cross-build the core for thumbv7em-none-eabihf"
 
+[tasks.schema-embedded-build]
+cmd = "cargo build -p predsync-schema --target thumbv7em-none-eabihf"
+description = "Cross-build the schema types for thumbv7em-none-eabihf"
+
 [tasks.reference-model]
 cmd = "python tests/reference/run_vectors.py"
 description = "Run every golden vector against the reference model"
@@ -46,8 +50,8 @@ cmd = "python tests/reference/gen_differential.py"
 description = "Regenerate the seeded differential vectors for human review"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "embedded-build", "reference-tests", "reference-model"]
-description = "Run every check that is green at M1"
+depends-on = ["fmt", "clippy", "test", "embedded-build", "schema-embedded-build", "reference-tests", "reference-model"]
+description = "Run every check that is green at the current milestone"
 
 [tasks.ci]
 depends-on = ["check"]
