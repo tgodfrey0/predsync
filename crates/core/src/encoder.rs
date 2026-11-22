@@ -219,6 +219,13 @@ impl PredictorState {
         }
     }
 
+    pub(crate) fn predict_opaque(&self) -> Option<&Value> {
+        match self {
+            Self::Opaque(predictor) => predictor.predict(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn matches_opaque(&self, value: &Value) -> bool {
         match self {
             Self::Opaque(predictor) => predictor.matches(value),
@@ -1048,7 +1055,7 @@ pub(crate) mod tests {
     };
 
     #[derive(Debug, Clone, PartialEq)]
-    enum Json {
+    pub(crate) enum Json {
         Null,
         Bool(bool),
         Num(f64),

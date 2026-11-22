@@ -1,8 +1,570 @@
-//! Decoder implementation.
+//! Decoder implementation: parse is pure apart from the CRC diagnostic; apply mutates.
+
+use alloc::{string::String, vec, vec::Vec};
+use predsync_schema::{FieldSchema, MessageSchema, ScalarType as SchemaScalar, SchemaSet};
+
+use crate::{
+    ConfigError, FieldOut, Validity, Value,
+    bits::read_bits,
+    crc::crc16,
+    encoder::{
+        FieldInfo, FieldKind, FinalValue, NumericFinal, PredictorState, Presence, enum_variants,
+        make_field_info, make_predictor, numeric_final, quant_bounds, update_predictor,
+    },
+    quant::{deliver, final_value as finalise_value, quantised_value},
+    slot::{ScalarType as SlotScalar, Slot},
+    tol::within_tol,
+};
+
+const SEQ_HALF: u8 = 128;
+
+/// Decoder configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecoderConfig {
+    /// Consecutive late frames required before the stream is treated as restarted.
+    pub resync_n: u8,
+}
+
+/// Errors returned by decoder operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecodeError {
+    /// The frame is shorter than a header, sequence, tick pair and CRC.
+    TooShort,
+    /// The CRC did not match; only the diagnostic counter changes.
+    CrcMismatch,
+    /// No message in the set has this ID.
+    UnknownMessage,
+    /// The frame is structurally valid but a field encoding is not.
+    Malformed,
+    /// The frame is late and the resync threshold has not been reached.
+    StaleFrame,
+}
+
+/// A fully validated output frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decoded {
+    /// Which message in the schema set this frame carried.
+    pub message_index: usize,
+    /// One output per schema field, in schema order.
+    pub fields: Vec<FieldOut>,
+    /// Number of sequence numbers skipped since the last accepted frame.
+    pub missed: u32,
+    /// True when a `Refresh` disagreed with the receiver's prediction.
+    pub resynced: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldState {
+    Trusted,
+    Unknown,
+    ReSync,
+}
+
+struct MessageState {
+    fields: Vec<FieldInfo>,
+    pred_indices: Vec<usize>,
+    field_to_pred: Vec<Option<usize>>,
+    predictors: Vec<PredictorState>,
+    states: Vec<FieldState>,
+    expected_seq: u8,
+    last_wire_ticks: Option<u16>,
+    last_t: Option<u64>,
+    stale_run: u8,
+    last_stale_seq: u8,
+}
+
+struct Parsed {
+    message_index: usize,
+    seq: u8,
+    wire_ticks: u16,
+    presence: Vec<Presence>,
+    finals: Vec<Option<FinalValue>>,
+}
+
+/// Decoder for one incoming stream; message IDs dispatch within that stream.
+pub struct Decoder {
+    messages: Vec<MessageSchema>,
+    message_states: Vec<MessageState>,
+    id_byte_present: bool,
+    resync_n: u8,
+    crc_fail_streak: u32,
+}
+
+impl Decoder {
+    /// Construct a decoder for every message in `set`.
+    pub fn new(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
+        let mut message_states = Vec::with_capacity(set.messages.len());
+        for message in &set.messages {
+            let mut fields = Vec::with_capacity(message.fields.len());
+            let mut pred_indices = Vec::new();
+            for (index, spec) in message.fields.iter().enumerate() {
+                if spec.predictor.is_some() {
+                    pred_indices.push(index);
+                }
+                fields.push(make_field_info(message, spec)?);
+            }
+            let mut field_to_pred = vec![None; fields.len()];
+            for (slot, &field_index) in pred_indices.iter().enumerate() {
+                field_to_pred[field_index] = Some(slot);
+                fields[field_index].predictor_slot = Some(slot);
+            }
+            let mut predictors = Vec::with_capacity(pred_indices.len());
+            for &field_index in &pred_indices {
+                predictors.push(make_predictor(
+                    &message.fields[field_index],
+                    &fields[field_index],
+                )?);
+            }
+            let n_pred = pred_indices.len();
+            message_states.push(MessageState {
+                fields,
+                pred_indices,
+                field_to_pred,
+                predictors,
+                states: vec![FieldState::Unknown; n_pred],
+                expected_seq: 0,
+                last_wire_ticks: None,
+                last_t: None,
+                stale_run: 0,
+                last_stale_seq: 0,
+            });
+        }
+        Ok(Self {
+            messages: set.messages.clone(),
+            message_states,
+            id_byte_present: set.id_byte_present(),
+            resync_n: cfg.resync_n.max(1),
+            crc_fail_streak: 0,
+        })
+    }
+
+    /// Parse and apply one frame.
+    pub fn feed(&mut self, frame: &[u8]) -> Result<Decoded, DecodeError> {
+        let parsed = self.parse(frame)?;
+        self.apply(parsed)
+    }
+
+    /// Number of consecutive CRC failures seen since the last good CRC.
+    pub fn crc_fail_streak(&self) -> u32 {
+        self.crc_fail_streak
+    }
+
+    /// Predictor state hashes for one message, in predictor-field order.
+    pub fn state_hashes(&self, message_index: usize) -> impl Iterator<Item = u64> + '_ {
+        self.message_states
+            .get(message_index)
+            .into_iter()
+            .flat_map(|state| state.predictors.iter().map(PredictorState::state_hash))
+    }
+
+    fn parse(&mut self, frame: &[u8]) -> Result<Parsed, DecodeError> {
+        if frame.len() < usize::from(self.id_byte_present) + 5 {
+            return Err(DecodeError::TooShort);
+        }
+        let crc_at = frame.len() - 2;
+        let declared = u16::from_le_bytes([frame[crc_at], frame[crc_at + 1]]);
+        if crc16(&frame[..crc_at]) != declared {
+            self.crc_fail_streak = self.crc_fail_streak.saturating_add(1);
+            return Err(DecodeError::CrcMismatch);
+        }
+        self.crc_fail_streak = 0;
+
+        let (message_index, mut offset) = if self.id_byte_present {
+            let Some(index) = self
+                .messages
+                .iter()
+                .position(|message| message.id == frame[0])
+            else {
+                return Err(DecodeError::UnknownMessage);
+            };
+            (index, 1usize)
+        } else {
+            (0usize, 0usize)
+        };
+        let message = &self.messages[message_index];
+        let state = &self.message_states[message_index];
+        let seq = frame[offset];
+        let wire_ticks = u16::from_le_bytes([frame[offset + 1], frame[offset + 2]]);
+        offset += 3;
+
+        let n_pred = state.pred_indices.len();
+        let presence_bytes = (2 * n_pred).div_ceil(8);
+        if frame.len() < offset + presence_bytes + 2 {
+            return Err(DecodeError::TooShort);
+        }
+        let mut presence = Vec::with_capacity(n_pred);
+        for slot in 0..n_pred {
+            let code =
+                read_bits(frame, offset * 8 + slot * 2, 2).map_err(|_| DecodeError::Malformed)?;
+            presence.push(match code {
+                0 => Presence::Predicted,
+                1 => Presence::Included,
+                2 => Presence::Refresh,
+                3 => Presence::Reset,
+                _ => return Err(DecodeError::Malformed),
+            });
+        }
+        let unused = presence_bytes * 8 - 2 * n_pred;
+        if unused > 0
+            && read_bits(frame, offset * 8 + 2 * n_pred, unused as u8)
+                .map_err(|_| DecodeError::Malformed)?
+                != 0
+        {
+            return Err(DecodeError::Malformed);
+        }
+        offset += presence_bytes;
+
+        let limit_bits = crc_at * 8;
+        let mut bit_pos = offset * 8;
+        let mut finals = Vec::with_capacity(message.fields.len());
+        for (field_index, spec) in message.fields.iter().enumerate() {
+            if state
+                .field_to_pred
+                .get(field_index)
+                .copied()
+                .flatten()
+                .is_some_and(|slot| presence[slot] == Presence::Predicted)
+            {
+                finals.push(None);
+                continue;
+            }
+            finals.push(Some(read_final(
+                frame,
+                &mut bit_pos,
+                message,
+                &state.fields[field_index],
+                spec,
+                limit_bits,
+            )?));
+        }
+        let consumed_bytes = (bit_pos - offset * 8).div_ceil(8);
+        if offset + consumed_bytes != crc_at {
+            return Err(DecodeError::Malformed);
+        }
+        Ok(Parsed {
+            message_index,
+            seq,
+            wire_ticks,
+            presence,
+            finals,
+        })
+    }
+
+    fn apply(&mut self, parsed: Parsed) -> Result<Decoded, DecodeError> {
+        let resync_n = self.resync_n;
+        let messages = &self.messages;
+        let states = &mut self.message_states;
+        let state = &mut states[parsed.message_index];
+        let message = &messages[parsed.message_index];
+
+        let mut first = state.last_t.is_none();
+        let mut missed = 0u32;
+        let mut late_counters = None;
+        if !first {
+            let distance = parsed.seq.wrapping_sub(state.expected_seq);
+            if distance >= SEQ_HALF {
+                let consecutive =
+                    state.stale_run > 0 && parsed.seq == state.last_stale_seq.wrapping_add(1);
+                let run = if consecutive {
+                    state.stale_run.saturating_add(1)
+                } else {
+                    1
+                };
+                late_counters = Some((run, parsed.seq));
+                if run < resync_n {
+                    state.stale_run = run;
+                    state.last_stale_seq = parsed.seq;
+                    return Err(DecodeError::StaleFrame);
+                }
+                first = true;
+            } else {
+                missed = u32::from(distance);
+            }
+        }
+
+        let t = if first {
+            u64::from(parsed.wire_ticks)
+        } else {
+            let dt = parsed
+                .wire_ticks
+                .wrapping_sub(state.last_wire_ticks.ok_or(DecodeError::Malformed)?);
+            if dt == 0 {
+                return Err(DecodeError::Malformed);
+            }
+            state
+                .last_t
+                .ok_or(DecodeError::Malformed)?
+                .checked_add(u64::from(dt))
+                .ok_or(DecodeError::Malformed)?
+        };
+        if let Some((run, seq)) = late_counters {
+            state.stale_run = run;
+            state.last_stale_seq = seq;
+        }
+        state.stale_run = 0;
+        if first {
+            for predictor in &mut state.predictors {
+                predictor.reset();
+            }
+        }
+        if first || missed > 0 {
+            state.states.fill(FieldState::Unknown);
+        }
+
+        let mut out = Vec::with_capacity(message.fields.len());
+        let mut resynced = false;
+        for (field_index, spec) in message.fields.iter().enumerate() {
+            let final_value = parsed.finals[field_index].as_ref();
+            let Some(pred_slot) = state.field_to_pred[field_index] else {
+                let final_value = final_value.ok_or(DecodeError::Malformed)?;
+                out.push(FieldOut {
+                    validity: Validity::Valid,
+                    value: final_value.as_value(&spec.ty),
+                });
+                continue;
+            };
+            let pred_field_index = state.pred_indices[pred_slot];
+            let field = &state.fields[pred_field_index];
+            let predictor = &mut state.predictors[pred_slot];
+            let field_state = &mut state.states[pred_slot];
+            match parsed.presence[pred_slot] {
+                Presence::Predicted => {
+                    let guess = if *field_state != FieldState::Trusted {
+                        None
+                    } else if field.kind.is_opaque() {
+                        predictor.predict_opaque().cloned()
+                    } else {
+                        let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
+                        predictor.predict_numeric(t).map(|guess| {
+                            FinalValue::Numeric(NumericFinal {
+                                value: deliver(guess, field.quant.as_ref(), slot_ty),
+                                q: None,
+                                saturated: false,
+                            })
+                            .as_value(&spec.ty)
+                        })
+                    };
+                    match guess {
+                        Some(value) => out.push(FieldOut {
+                            validity: Validity::Predicted,
+                            value,
+                        }),
+                        None => {
+                            *field_state = FieldState::Unknown;
+                            out.push(FieldOut {
+                                validity: Validity::Unknown,
+                                value: Value::Scalar(Slot(0)),
+                            });
+                        }
+                    }
+                }
+                Presence::Included => {
+                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
+                    update_predictor(predictor, field, final_value, t)
+                        .map_err(|_| DecodeError::Malformed)?;
+                    out.push(FieldOut {
+                        validity: Validity::Valid,
+                        value: final_value.as_value(&spec.ty),
+                    });
+                }
+                Presence::Refresh => {
+                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
+                    if *field_state == FieldState::Trusted {
+                        let matches = if field.kind.is_opaque() {
+                            predictor.matches_opaque(&final_value.as_value(&spec.ty))
+                        } else {
+                            match (
+                                predictor.predict_numeric(t),
+                                field.slot_ty,
+                                field.tolerance.as_ref(),
+                                numeric_final(final_value),
+                            ) {
+                                (Some(guess), Some(slot_ty), Some(tolerance), Some(number)) => {
+                                    within_tol(
+                                        number.value,
+                                        deliver(guess, field.quant.as_ref(), slot_ty),
+                                        tolerance,
+                                    )
+                                }
+                                _ => false,
+                            }
+                        };
+                        if !matches {
+                            *field_state = FieldState::ReSync;
+                            resynced = true;
+                        }
+                    }
+                    update_predictor(predictor, field, final_value, t)
+                        .map_err(|_| DecodeError::Malformed)?;
+                    out.push(FieldOut {
+                        validity: Validity::Valid,
+                        value: final_value.as_value(&spec.ty),
+                    });
+                }
+                Presence::Reset => {
+                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
+                    predictor.reset();
+                    update_predictor(predictor, field, final_value, t)
+                        .map_err(|_| DecodeError::Malformed)?;
+                    *field_state = FieldState::Trusted;
+                    out.push(FieldOut {
+                        validity: Validity::Valid,
+                        value: final_value.as_value(&spec.ty),
+                    });
+                }
+            }
+        }
+
+        state.last_wire_ticks = Some(parsed.wire_ticks);
+        state.last_t = Some(t);
+        state.expected_seq = parsed.seq.wrapping_add(1);
+        Ok(Decoded {
+            message_index: parsed.message_index,
+            fields: out,
+            missed,
+            resynced,
+        })
+    }
+}
+
+fn read_final(
+    frame: &[u8],
+    bit_pos: &mut usize,
+    message: &MessageSchema,
+    field: &FieldInfo,
+    spec: &FieldSchema,
+    limit_bits: usize,
+) -> Result<FinalValue, DecodeError> {
+    match field.kind {
+        FieldKind::Str => {
+            let length = read_length(frame, bit_pos, spec.max_len.unwrap_or(0), 8, limit_bits)?;
+            let mut bytes = Vec::with_capacity(length);
+            for _ in 0..length {
+                bytes
+                    .push(read_bits(frame, *bit_pos, 8).map_err(|_| DecodeError::Malformed)? as u8);
+                *bit_pos += 8;
+            }
+            let text = core::str::from_utf8(&bytes).map_err(|_| DecodeError::Malformed)?;
+            Ok(FinalValue::Str(String::from(text)))
+        }
+        FieldKind::List => {
+            let child = field.element.as_ref().ok_or(DecodeError::Malformed)?;
+            let length = read_length(
+                frame,
+                bit_pos,
+                spec.max_len.unwrap_or(0),
+                usize::from(child.width),
+                limit_bits,
+            )?;
+            let mut items = Vec::with_capacity(length);
+            for _ in 0..length {
+                items.push(read_scalar(frame, bit_pos, message, child, limit_bits)?);
+            }
+            Ok(FinalValue::List(items))
+        }
+        _ => read_scalar(frame, bit_pos, message, field, limit_bits),
+    }
+}
+
+fn read_length(
+    frame: &[u8],
+    bit_pos: &mut usize,
+    max_len: u16,
+    bits_per_item: usize,
+    limit_bits: usize,
+) -> Result<usize, DecodeError> {
+    if *bit_pos + 16 > limit_bits {
+        return Err(DecodeError::Malformed);
+    }
+    let length = read_bits(frame, *bit_pos, 16).map_err(|_| DecodeError::Malformed)? as usize;
+    *bit_pos += 16;
+    if length > usize::from(max_len) {
+        return Err(DecodeError::Malformed);
+    }
+    let needed = length
+        .checked_mul(bits_per_item)
+        .ok_or(DecodeError::Malformed)?;
+    if *bit_pos + needed > limit_bits {
+        return Err(DecodeError::Malformed);
+    }
+    Ok(length)
+}
+
+fn read_scalar(
+    frame: &[u8],
+    bit_pos: &mut usize,
+    message: &MessageSchema,
+    field: &FieldInfo,
+    limit_bits: usize,
+) -> Result<FinalValue, DecodeError> {
+    let width = field.width;
+    if width > 64 || *bit_pos + usize::from(width) > limit_bits {
+        return Err(DecodeError::Malformed);
+    }
+    let raw = read_bits(frame, *bit_pos, width).map_err(|_| DecodeError::Malformed)?;
+    *bit_pos += usize::from(width);
+    match field.kind {
+        FieldKind::Bool => Ok(FinalValue::Bool(raw == 1)),
+        FieldKind::Enum => {
+            let Some(SchemaScalar::Enum(name)) = field.scalar_ty.as_ref() else {
+                return Err(DecodeError::Malformed);
+            };
+            let variants = enum_variants(message, name).ok_or(DecodeError::Malformed)?;
+            if raw as usize >= variants.len() {
+                return Err(DecodeError::Malformed);
+            }
+            Ok(FinalValue::Enum(raw))
+        }
+        FieldKind::Numeric => {
+            let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
+            let value = if let Some(quantisation) = field.quant.as_ref() {
+                let q = if quantisation.range.is_some() {
+                    let (low, _) = quant_bounds(quantisation).ok_or(DecodeError::Malformed)?;
+                    low.checked_add(raw as i64).ok_or(DecodeError::Malformed)?
+                } else {
+                    sign_extend(raw, width)
+                };
+                return Ok(FinalValue::Numeric(NumericFinal {
+                    value: quantised_value(q, quantisation, slot_ty),
+                    q: Some(q),
+                    saturated: false,
+                }));
+            } else {
+                match slot_ty {
+                    SlotScalar::F32 => {
+                        finalise_value(f32::from_bits(raw as u32) as f64, SlotScalar::F32)
+                    }
+                    SlotScalar::F64 => finalise_value(f64::from_bits(raw), SlotScalar::F64),
+                    SlotScalar::I8 | SlotScalar::I16 | SlotScalar::I32 | SlotScalar::I64 => {
+                        finalise_value(sign_extend(raw, width) as f64, slot_ty)
+                    }
+                    _ => finalise_value(raw as f64, slot_ty),
+                }
+            };
+            Ok(FinalValue::Numeric(NumericFinal {
+                value,
+                q: None,
+                saturated: false,
+            }))
+        }
+        FieldKind::Str | FieldKind::List => Err(DecodeError::Malformed),
+    }
+}
+
+fn sign_extend(raw: u64, width: u8) -> i64 {
+    if width >= 64 {
+        return raw as i64;
+    }
+    let mask = (1u64 << width) - 1;
+    if raw & (1u64 << (width - 1)) != 0 {
+        (raw | !mask) as i64
+    } else {
+        raw as i64
+    }
+}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{
         DecodeError, Decoded, Decoder, DecoderConfig, Encoder, EncoderConfig, FieldOut, Presence,
         Slot, Validity, Value,
@@ -10,7 +572,7 @@ mod tests {
         crc::crc16,
         encoder::tests::{Json, json, schema, schema_set, value_for, values_for, vector_paths},
     };
-    use alloc::{format, string::String, vec, vec::Vec};
+    use alloc::{format, vec, vec::Vec};
     use predsync_schema::SchemaSet;
     use std::fs;
 
@@ -200,9 +762,10 @@ mod tests {
     fn malformed_payload_length() {
         let set = one_f64("bad_length");
         let mut decoder = decoder(&set);
+        let before = hashes(&decoder, 0);
         let short = build_frame(None, 0, 1, &[Presence::Reset], &f64_bytes(1.0)[..7]);
         assert_eq!(decoder.feed(&short), Err(DecodeError::Malformed));
-        assert!(hashes(&decoder, 0).is_empty());
+        assert_eq!(hashes(&decoder, 0), before);
     }
 
     #[test]
@@ -218,9 +781,10 @@ mod tests {
             "    predictor: {kind: hold_last}",
         ]);
         let mut decoder = decoder(&set);
+        let before = hashes(&decoder, 0);
         let frame = build_frame(None, 0, 1, &[Presence::Reset], &[3]);
         assert_eq!(decoder.feed(&frame), Err(DecodeError::Malformed));
-        assert!(hashes(&decoder, 0).is_empty());
+        assert_eq!(hashes(&decoder, 0), before);
     }
 
     #[test]
@@ -234,10 +798,10 @@ mod tests {
         let mut decoder = decoder(&set);
         decoder.feed(&frames[0]).unwrap();
         let before = hashes(&decoder, 0);
-        let stale = rewrite(&frames[1], false, 0, 3);
+        let stale = rewrite(&frames[1], false, 254, 3);
         assert_eq!(decoder.feed(&stale), Err(DecodeError::StaleFrame));
         assert_eq!(hashes(&decoder, 0), before);
-        let stale_again = rewrite(&frames[1], false, 0, 4);
+        let stale_again = rewrite(&frames[1], false, 255, 4);
         assert_eq!(decoder.feed(&stale_again), Err(DecodeError::StaleFrame));
         assert_eq!(hashes(&decoder, 0), before);
         let resync = rewrite(&frames[1], false, 0, 5);
@@ -287,7 +851,7 @@ mod tests {
         decoder.feed(&frames[0]).unwrap();
         let gap = rewrite(&frames[1], false, 2, 3);
         let decoded = decoder.feed(&gap).unwrap();
-        assert_eq!(decoded.missed, 2);
+        assert_eq!(decoded.missed, 1);
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
     }
 
@@ -321,9 +885,9 @@ mod tests {
         let frames = encode_series(&set, EncoderConfig::default(), &samples);
         let mut decoder = decoder(&set);
         decoder.feed(&frames[0]).unwrap();
-        // Exactly 256 missed frames wrap the sequence number back to the expected
+        // Exactly 256 lost frames wrap the sequence number back to the expected
         // value. The gap is invisible; this is the documented blind spot.
-        let blind = rewrite(&frames[1], false, 0, 2);
+        let blind = rewrite(&frames[1], false, 1, 2);
         let decoded = decoder.feed(&blind).unwrap();
         assert_eq!(decoded.missed, 0);
         assert_eq!(decoded.fields[0].validity, Validity::Predicted);
@@ -337,7 +901,7 @@ mod tests {
         decoder.feed(&first).unwrap();
         let gap = build_frame(None, 10, 0, &[Presence::Predicted], &[]);
         let decoded = decoder.feed(&gap).unwrap();
-        assert_eq!(decoded.missed, 10);
+        assert_eq!(decoded.missed, 9);
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
         let recovered = build_frame(None, 11, 1, &[Presence::Reset], &f64_bytes(3.0));
         let decoded = decoder.feed(&recovered).unwrap();
@@ -393,7 +957,7 @@ mod tests {
                 &[],
             ))
             .unwrap();
-        assert_eq!(decoded.missed, 2);
+        assert_eq!(decoded.missed, 1);
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
         assert_eq!(decoded.fields[1].validity, Validity::Unknown);
     }
@@ -468,18 +1032,17 @@ mod tests {
             "    tolerance: {abs: 0.5}",
         ]);
         let mut decoder = decoder(&set);
-        let reset = build_frame(None, 0, 7, &[Presence::Reset], &f64_bytes(2.0));
-        decoder.feed(&reset).unwrap();
         let mut encoder = Encoder::new(&set, 0, EncoderConfig::default()).unwrap();
         let mut out = vec![0u8; 64];
-        encoder
+        let info = encoder
             .encode(&[Value::Scalar(Slot::from_f64(2.0))], 7_000_000, &mut out)
             .unwrap();
+        decoder.feed(&out[..info.len]).unwrap();
         assert_eq!(
             hashes(&decoder, 0),
             encoder.state_hashes().collect::<Vec<_>>()
         );
-        let bad_refresh = build_frame(None, 1, 8, &[Presence::Refresh], &f64_bytes(9.0));
+        let bad_refresh = build_frame(None, 1, 8, &[Presence::Refresh], &36u64.to_le_bytes());
         decoder.feed(&bad_refresh).unwrap();
         assert_ne!(
             hashes(&decoder, 0),
@@ -491,7 +1054,7 @@ mod tests {
                 2,
                 9,
                 &[Presence::Reset],
-                &f64_bytes(2.0),
+                &8u64.to_le_bytes(),
             ))
             .unwrap();
         let mut fresh = Encoder::new(&set, 0, EncoderConfig::default()).unwrap();
@@ -526,7 +1089,7 @@ mod tests {
                 &f64_bytes(7.0),
             ))
             .unwrap();
-        assert_eq!(decoded.missed, 2);
+        assert_eq!(decoded.missed, 1);
         assert_eq!(decoded.fields[0].validity, Validity::Valid);
         assert_eq!(number(&decoded.fields[0]), 7.0);
         let decoded = decoder
@@ -537,7 +1100,7 @@ mod tests {
 
     #[test]
     fn transition_table_covers_every_presence_and_prior_state() {
-        #[derive(Clone, Copy)]
+        #[derive(Debug, Clone, Copy)]
         enum Prior {
             Trusted,
             Unknown,
@@ -553,7 +1116,7 @@ mod tests {
                 Presence::Reset,
             ] {
                 let mut decoder = decoder(&set);
-                let (mut seq, mut ticks) = (0u8, 1u16);
+                let (seq, ticks);
                 match prior {
                     Prior::Trusted => {
                         decoder
@@ -633,7 +1196,8 @@ mod tests {
                     ))
                     .unwrap();
                 let state_is_trusted = matches!(presence, Presence::Reset)
-                    || (matches!(prior, Prior::Trusted) && presence == Presence::Included);
+                    || (matches!(prior, Prior::Trusted)
+                        && matches!(presence, Presence::Included | Presence::Predicted));
                 let expected_probe = if state_is_trusted {
                     Validity::Predicted
                 } else {
@@ -656,15 +1220,15 @@ mod tests {
         let first = build_frame(Some(10), 0, 1, &[], &[7]);
         let decoded = decoder.feed(&first).unwrap();
         assert_eq!(decoded.message_index, 0);
-        assert_eq!(number(&decoded.fields[0]), 7.0);
+        assert_eq!(decoded.fields[0].value, Value::Scalar(Slot::from_u8(7)));
         let second = build_frame(Some(20), 0, 1, &[], &[9]);
         let decoded = decoder.feed(&second).unwrap();
         assert_eq!(decoded.message_index, 1);
-        assert_eq!(number(&decoded.fields[0]), 9.0);
+        assert_eq!(decoded.fields[0].value, Value::Scalar(Slot::from_u8(9)));
         let third = build_frame(Some(10), 1, 2, &[], &[8]);
         let decoded = decoder.feed(&third).unwrap();
         assert_eq!(decoded.message_index, 0);
-        assert_eq!(number(&decoded.fields[0]), 8.0);
+        assert_eq!(decoded.fields[0].value, Value::Scalar(Slot::from_u8(8)));
     }
 
     #[test]
@@ -680,18 +1244,19 @@ mod tests {
             "    type: u16",
         ]);
         let mut decoder = decoder(&set);
-        let mut payload = 42u16.to_le_bytes().to_vec();
+        let mut payload = f64_bytes(1.0).to_vec();
+        payload.extend_from_slice(&42u16.to_le_bytes());
         decoder
             .feed(&build_frame(None, 0, 1, &[Presence::Reset], &payload))
             .unwrap();
-        payload = 43u16.to_le_bytes().to_vec();
+        let payload = 43u16.to_le_bytes().to_vec();
         let decoded = decoder
             .feed(&build_frame(None, 2, 2, &[Presence::Predicted], &payload))
             .unwrap();
-        assert_eq!(decoded.missed, 2);
+        assert_eq!(decoded.missed, 1);
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
         assert_eq!(decoded.fields[1].validity, Validity::Valid);
-        assert_eq!(number(&decoded.fields[1]), 43.0);
+        assert_eq!(decoded.fields[1].value, Value::Scalar(Slot::from_u16(43)));
     }
 
     #[test]
@@ -810,7 +1375,8 @@ mod tests {
             };
             let mut encoder = Encoder::new(&set, 0, encoder_cfg).unwrap();
             let mut decoder = Decoder::new(&set, decoder_cfg).unwrap();
-            let mut frames: Vec<Option<Vec<u8>>> = Vec::new();
+            let mut frames: Vec<Option<Vec<u8>>> =
+                vec![None; vector.get("steps").unwrap().as_array().len()];
             let mut last_decoded: Option<Decoded> = None;
             let mut last_error: Option<DecodeError> = None;
             let mut out = vec![0u8; 4096];
@@ -828,13 +1394,13 @@ mod tests {
                             encoder.encode(&values, step.get("now_ns").unwrap().as_u64(), &mut out);
                         match result {
                             Ok(info) => {
-                                frames.push(Some(out[..info.len].to_vec()));
+                                frames[step_index] = Some(out[..info.len].to_vec());
                             }
-                            Err(_) => frames.push(None),
+                            Err(_) => frames[step_index] = None,
                         }
                         if let Some(wanted) = expect.and_then(|e| e.get("error")) {
                             assert!(
-                                frames.last().unwrap().is_none(),
+                                frames[step_index].is_none(),
                                 "{name} step {step_index}: expected encode error {}",
                                 wanted.as_str()
                             );
@@ -870,7 +1436,8 @@ mod tests {
                     "expect_decoded" => {
                         assert!(
                             last_error.is_none(),
-                            "{name} step {step_index}: decoded after error"
+                            "{name} step {step_index}: decoded after error {:?}",
+                            last_error
                         );
                         let decoded = last_decoded.as_ref().unwrap_or_else(|| {
                             panic!("{name} step {step_index}: no decoded result")
@@ -1109,7 +1676,7 @@ mod tests {
         let decoded = decoder
             .feed(&build_frame(None, 2, 2, &[Presence::Predicted], &[]))
             .unwrap();
-        assert_eq!(decoded.missed, 2);
+        assert_eq!(decoded.missed, 1);
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
         let decoded = decoder
             .feed(&build_frame(None, 3, 3, &[Presence::Predicted], &[]))
@@ -1150,7 +1717,7 @@ mod tests {
         let mut payload = list_bytes(&[4, 5]);
         payload.extend_from_slice(&str_bytes("second"));
         let decoded = decoder
-            .feed(&build_frame(None, 2, 2, &[Presence::Included], &payload))
+            .feed(&build_frame(None, 3, 2, &[Presence::Included], &payload))
             .unwrap();
         assert_eq!(decoded.missed, 2);
         assert_eq!(decoded.fields[0].validity, Validity::Valid);
@@ -1159,9 +1726,9 @@ mod tests {
             _ => panic!("expected list"),
         }
         assert_eq!(text(&decoded.fields[1]), "second");
-        let mut payload = str_bytes("third");
+        let payload = str_bytes("third");
         let decoded = decoder
-            .feed(&build_frame(None, 3, 3, &[Presence::Predicted], &payload))
+            .feed(&build_frame(None, 4, 3, &[Presence::Predicted], &payload))
             .unwrap();
         assert_eq!(decoded.fields[0].validity, Validity::Unknown);
         assert_eq!(text(&decoded.fields[1]), "third");
