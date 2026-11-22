@@ -1,5 +1,48 @@
 //! FNV-1a hashes, message IDs and predictor state hashes.
 
+const FNV1A32_OFFSET: u32 = 0x811C_9DC5;
+const FNV1A32_PRIME: u32 = 0x0100_0193;
+const FNV1A64_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
+const FNV1A64_PRIME: u64 = 0x0000_0100_0000_01B3;
+
+/// FNV-1a over 32-bit words.
+pub fn fnv1a32(data: &[u8]) -> u32 {
+    let mut hash = FNV1A32_OFFSET;
+    for &byte in data {
+        hash = (hash ^ u32::from(byte)).wrapping_mul(FNV1A32_PRIME);
+    }
+    hash
+}
+
+fn fnv1a64_update(hash: u64, data: &[u8]) -> u64 {
+    let mut hash = hash;
+    for &byte in data {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(FNV1A64_PRIME);
+    }
+    hash
+}
+
+/// FNV-1a over 64-bit words.
+pub fn fnv1a64(data: &[u8]) -> u64 {
+    fnv1a64_update(FNV1A64_OFFSET, data)
+}
+
+/// Fold a qualified message name into the one-byte wire message ID.
+pub fn message_id(qualified_name: &str) -> u8 {
+    let hash = fnv1a32(qualified_name.as_bytes());
+    (hash ^ (hash >> 8) ^ (hash >> 16) ^ (hash >> 24)) as u8
+}
+
+/// State hash over an ordered predictor window, oldest entry first.
+pub fn state_hash(samples: &[(u64, f64)]) -> u64 {
+    let mut hash = fnv1a64_update(FNV1A64_OFFSET, &(samples.len() as u64).to_le_bytes());
+    for &(t, x) in samples {
+        hash = fnv1a64_update(hash, &t.to_le_bytes());
+        hash = fnv1a64_update(hash, &x.to_bits().to_le_bytes());
+    }
+    hash
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

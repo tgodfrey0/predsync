@@ -9,6 +9,8 @@ pub mod quant;
 pub mod slot;
 pub mod tol;
 
+pub use slot::{ScalarType, Slot};
+
 /// Returns a fixed value used by the M0 scaffolding smoke test.
 pub fn core_smoke_value() -> u8 {
     42

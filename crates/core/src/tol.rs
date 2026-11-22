@@ -1,5 +1,31 @@
 //! Tolerance bounds for numeric predictor fields.
 
+/// How absolute and relative bounds combine when both are present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToleranceMode {
+    All,
+    Any,
+}
+
+/// Tolerance bounds on the delivered value of a predictor field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tolerance {
+    pub abs: Option<f64>,
+    pub rel: Option<f64>,
+    pub mode: ToleranceMode,
+}
+
+/// Whether `pred` is within `tol` of `truth`; both arguments are final values.
+pub fn within_tol(truth: f64, pred: f64, tol: &Tolerance) -> bool {
+    let delta = (truth - pred).abs();
+    let abs_ok = tol.abs.is_none_or(|bound| delta <= bound);
+    let rel_ok = tol.rel.is_none_or(|bound| delta <= bound * truth.abs());
+    match (tol.abs, tol.rel) {
+        (Some(_), Some(_)) if tol.mode == ToleranceMode::Any => abs_ok || rel_ok,
+        _ => abs_ok && rel_ok,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
