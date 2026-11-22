@@ -1,0 +1,46 @@
+[workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
+
+[dependencies]
+python = ">=3.11,<4.0"
+
+[tasks.fmt]
+cmd = "cargo fmt --all -- --check"
+description = "Check formatting without modifying files"
+
+[tasks.fmt-fix]
+cmd = "cargo fmt --all"
+description = "Apply rustfmt to the workspace"
+
+[tasks.clippy]
+cmd = "cargo clippy --workspace --all-targets -- -D warnings"
+description = "Lint all targets with warnings denied"
+
+[tasks.test]
+cmd = "cargo test --workspace"
+description = "Run the workspace test suite"
+
+[tasks.tests]
+depends-on = ["test"]
+description = "Alias for the test task"
+
+[tasks.build]
+cmd = "cargo build --workspace"
+description = "Build all workspace crates"
+
+[tasks.embedded-build]
+cmd = "cargo build -p predsync-core --no-default-features --features alloc --target thumbv7em-none-eabihf"
+description = "Cross-build the core for thumbv7em-none-eabihf"
+
+[tasks.reference-model]
+cmd = "python -c \"from pathlib import Path; import subprocess, sys; f = Path('tests/reference/run_vectors.py'); sys.exit(subprocess.call([sys.executable, str(f)]) if f.exists() else 0)\""
+description = "Run the reference vectors when M1 has added them"
+
+[tasks.check]
+depends-on = ["fmt", "clippy", "test", "embedded-build"]
+description = "Run every check that is green at M0"
+
+[tasks.ci]
+depends-on = ["check", "reference-model"]
+description = "Run the full CI task set"

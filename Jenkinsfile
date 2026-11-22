@@ -4,27 +4,27 @@ pipeline {
     stages {
         stage('fmt') {
             steps {
-                sh 'cargo fmt --all -- --check'
+                sh 'pixi run fmt'
             }
         }
         stage('clippy') {
             steps {
-                sh 'cargo clippy --workspace --all-targets -- -D warnings'
+                sh 'pixi run clippy'
             }
         }
         stage('test') {
             steps {
-                sh 'cargo test --workspace'
+                sh 'pixi run tests'
             }
         }
         stage('embedded-build') {
             steps {
-                sh 'cargo build -p predsync-core --no-default-features --features alloc --target thumbv7em-none-eabihf'
+                sh 'pixi run embedded-build'
             }
         }
         stage('reference-model') {
             steps {
-                sh 'if [ -f tests/reference/run_vectors.py ]; then python3 tests/reference/run_vectors.py; else echo "Reference model not yet implemented (M1)"; fi'
+                sh 'pixi run reference-model'
             }
         }
         stage('docs') {
