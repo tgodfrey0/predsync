@@ -112,14 +112,14 @@ pub struct EncodeInfo {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct NumericFinal {
-    value: f64,
-    q: Option<i64>,
-    saturated: bool,
+pub(crate) struct NumericFinal {
+    pub(crate) value: f64,
+    pub(crate) q: Option<i64>,
+    pub(crate) saturated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum FinalValue {
+pub(crate) enum FinalValue {
     Numeric(NumericFinal),
     Bool(bool),
     Enum(u64),
@@ -128,7 +128,8 @@ enum FinalValue {
 }
 
 impl FinalValue {
-    fn saturated(&self) -> bool {
+    #[allow(dead_code)]
+    pub(crate) fn saturated(&self) -> bool {
         match self {
             Self::Numeric(value) => value.saturated,
             Self::List(items) => items.iter().any(Self::saturated),
@@ -158,7 +159,7 @@ impl FinalValue {
         }
     }
 
-    fn as_value(&self, ty: &FieldType) -> Value {
+    pub(crate) fn as_value(&self, ty: &FieldType) -> Value {
         match (self, ty) {
             (Self::Bool(flag), _) => Value::Scalar(Slot::from_bool(*flag)),
             (Self::Enum(index), _) => Value::Scalar(Slot::from_u64(*index)),
@@ -173,7 +174,7 @@ impl FinalValue {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FieldKind {
+pub(crate) enum FieldKind {
     Numeric,
     Bool,
     Enum,
@@ -182,24 +183,24 @@ enum FieldKind {
 }
 
 impl FieldKind {
-    fn is_opaque(self) -> bool {
+    pub(crate) fn is_opaque(self) -> bool {
         self != Self::Numeric
     }
 }
 
 #[derive(Debug, Clone)]
-struct FieldInfo {
-    kind: FieldKind,
-    width: u8,
-    quant: Option<QuantSpec>,
-    tolerance: Option<Tolerance>,
-    slot_ty: Option<SlotScalar>,
-    scalar_ty: Option<SchemaScalar>,
-    predictor_slot: Option<usize>,
-    element: Option<Box<FieldInfo>>,
+pub(crate) struct FieldInfo {
+    pub(crate) kind: FieldKind,
+    pub(crate) width: u8,
+    pub(crate) quant: Option<QuantSpec>,
+    pub(crate) tolerance: Option<Tolerance>,
+    pub(crate) slot_ty: Option<SlotScalar>,
+    pub(crate) scalar_ty: Option<SchemaScalar>,
+    pub(crate) predictor_slot: Option<usize>,
+    pub(crate) element: Option<Box<FieldInfo>>,
 }
 
-enum PredictorState {
+pub(crate) enum PredictorState {
     Linear(LinearPredictor),
     Quadratic(QuadraticPredictor),
     Cubic(CubicPredictor),
@@ -208,7 +209,7 @@ enum PredictorState {
 }
 
 impl PredictorState {
-    fn predict_numeric(&self, t: u64) -> Option<f64> {
+    pub(crate) fn predict_numeric(&self, t: u64) -> Option<f64> {
         match self {
             Self::Linear(predictor) => predictor.predict(t),
             Self::Quadratic(predictor) => predictor.predict(t),
@@ -218,14 +219,14 @@ impl PredictorState {
         }
     }
 
-    fn matches_opaque(&self, value: &Value) -> bool {
+    pub(crate) fn matches_opaque(&self, value: &Value) -> bool {
         match self {
             Self::Opaque(predictor) => predictor.matches(value),
             _ => false,
         }
     }
 
-    fn update_numeric(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+    pub(crate) fn update_numeric(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
         match self {
             Self::Linear(predictor) => predictor.update(t, x),
             Self::Quadratic(predictor) => predictor.update(t, x),
@@ -235,13 +236,13 @@ impl PredictorState {
         }
     }
 
-    fn update_opaque(&mut self, value: Value) {
+    pub(crate) fn update_opaque(&mut self, value: Value) {
         if let Self::Opaque(predictor) = self {
             predictor.update(value);
         }
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         match self {
             Self::Linear(predictor) => predictor.reset(),
             Self::Quadratic(predictor) => predictor.reset(),
@@ -251,7 +252,7 @@ impl PredictorState {
         }
     }
 
-    fn state_hash(&self) -> u64 {
+    pub(crate) fn state_hash(&self) -> u64 {
         match self {
             Self::Linear(predictor) => predictor.state_hash(),
             Self::Quadratic(predictor) => predictor.state_hash(),
@@ -581,7 +582,7 @@ fn put_bits(out: &mut [u8], bit_pos: usize, width: u8, value: u64) -> Result<(),
     write_bits(out, bit_pos, width, value).map_err(|_| EncodeError::TooLarge)
 }
 
-fn enum_variants<'a>(message: &'a MessageSchema, name: &str) -> Option<&'a [String]> {
+pub(crate) fn enum_variants<'a>(message: &'a MessageSchema, name: &str) -> Option<&'a [String]> {
     message
         .enums
         .iter()
@@ -617,18 +618,18 @@ fn round_to_i64(x: f64) -> i64 {
     }
 }
 
-fn round_q(value: f64, step: f64) -> i64 {
+pub(crate) fn round_q(value: f64, step: f64) -> i64 {
     round_to_i64(value / step)
 }
 
-fn quant_bounds(spec: &QuantSpec) -> Option<(i64, i64)> {
+pub(crate) fn quant_bounds(spec: &QuantSpec) -> Option<(i64, i64)> {
     spec.range.map_or_else(
         || Some(signed_bounds(spec.wire_width)),
         |(low, high)| Some((round_q(low, spec.step), round_q(high, spec.step))),
     )
 }
 
-fn slot_scalar(ty: &SchemaScalar) -> Option<SlotScalar> {
+pub(crate) fn slot_scalar(ty: &SchemaScalar) -> Option<SlotScalar> {
     match ty {
         SchemaScalar::Bool => Some(SlotScalar::Bool),
         SchemaScalar::U8 => Some(SlotScalar::U8),
@@ -702,7 +703,10 @@ fn field_kind(ty: &SchemaScalar) -> FieldKind {
     }
 }
 
-fn make_field_info(message: &MessageSchema, spec: &FieldSchema) -> Result<FieldInfo, ConfigError> {
+pub(crate) fn make_field_info(
+    message: &MessageSchema,
+    spec: &FieldSchema,
+) -> Result<FieldInfo, ConfigError> {
     let tolerance = spec.tolerance.as_ref().map(|value| Tolerance {
         abs: value.abs,
         rel: value.rel,
@@ -757,7 +761,10 @@ fn make_field_info(message: &MessageSchema, spec: &FieldSchema) -> Result<FieldI
     }
 }
 
-fn make_predictor(spec: &FieldSchema, field: &FieldInfo) -> Result<PredictorState, ConfigError> {
+pub(crate) fn make_predictor(
+    spec: &FieldSchema,
+    field: &FieldInfo,
+) -> Result<PredictorState, ConfigError> {
     let Some(predictor) = spec.predictor.as_ref() else {
         return Err(ConfigError::InvalidSchema(String::from(
             "missing predictor",
@@ -898,7 +905,7 @@ fn normalise(
     }
 }
 
-fn numeric_final(value: &FinalValue) -> Option<&NumericFinal> {
+pub(crate) fn numeric_final(value: &FinalValue) -> Option<&NumericFinal> {
     match value {
         FinalValue::Numeric(number) => Some(number),
         _ => None,
@@ -991,7 +998,7 @@ fn write_final(
     }
 }
 
-fn update_predictor(
+pub(crate) fn update_predictor(
     state: &mut PredictorState,
     field: &FieldInfo,
     value: &FinalValue,
@@ -1024,7 +1031,7 @@ fn update_predictor(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use alloc::{
         collections::BTreeMap,
@@ -1051,39 +1058,39 @@ mod tests {
     }
 
     impl Json {
-        fn get(&self, key: &str) -> Option<&Json> {
+        pub(crate) fn get(&self, key: &str) -> Option<&Json> {
             match self {
                 Json::Obj(map) => map.get(key),
                 _ => None,
             }
         }
 
-        fn as_str(&self) -> &str {
+        pub(crate) fn as_str(&self) -> &str {
             match self {
                 Json::Str(text) => text,
                 _ => panic!("expected JSON string"),
             }
         }
 
-        fn as_bool(&self) -> bool {
+        pub(crate) fn as_bool(&self) -> bool {
             match self {
                 Json::Bool(value) => *value,
                 _ => panic!("expected JSON bool"),
             }
         }
 
-        fn as_f64(&self) -> f64 {
+        pub(crate) fn as_f64(&self) -> f64 {
             match self {
                 Json::Num(value) => *value,
                 _ => panic!("expected JSON number"),
             }
         }
 
-        fn as_u64(&self) -> u64 {
+        pub(crate) fn as_u64(&self) -> u64 {
             self.as_f64() as u64
         }
 
-        fn as_array(&self) -> &[Json] {
+        pub(crate) fn as_array(&self) -> &[Json] {
             match self {
                 Json::Arr(items) => items,
                 _ => panic!("expected JSON array"),
@@ -1244,15 +1251,15 @@ mod tests {
         }
     }
 
-    fn json(text: &str) -> Json {
+    pub(crate) fn json(text: &str) -> Json {
         JsonParser::new(text).parse()
     }
 
-    fn schema_set(yaml: &str) -> SchemaSet {
+    pub(crate) fn schema_set(yaml: &str) -> SchemaSet {
         parse_schema(yaml).unwrap().set
     }
 
-    fn schema(lines: &[&str]) -> SchemaSet {
+    pub(crate) fn schema(lines: &[&str]) -> SchemaSet {
         let mut yaml = String::new();
         for line in lines {
             yaml.push_str(line);
@@ -1272,7 +1279,7 @@ mod tests {
         Encoder::new(set, 0, cfg).unwrap()
     }
 
-    fn enum_index(message: &MessageSchema, name: &str, value: &Json) -> u64 {
+    pub(crate) fn enum_index(message: &MessageSchema, name: &str, value: &Json) -> u64 {
         let variants = &message
             .enums
             .iter()
@@ -1286,7 +1293,7 @@ mod tests {
         }
     }
 
-    fn scalar(ty: &SchemaScalar, message: &MessageSchema, value: &Json) -> Slot {
+    pub(crate) fn scalar(ty: &SchemaScalar, message: &MessageSchema, value: &Json) -> Slot {
         match ty {
             SchemaScalar::Bool => Slot::from_bool(match value {
                 Json::Bool(flag) => *flag,
@@ -1307,7 +1314,7 @@ mod tests {
         }
     }
 
-    fn value_for(message: &MessageSchema, field_index: usize, input: &Json) -> Value {
+    pub(crate) fn value_for(message: &MessageSchema, field_index: usize, input: &Json) -> Value {
         match &message.fields[field_index].ty {
             FieldType::Scalar(ty) => Value::Scalar(scalar(ty, message, input)),
             FieldType::String => Value::Str(input.as_str().to_string()),
@@ -1321,7 +1328,7 @@ mod tests {
         }
     }
 
-    fn values_for(message: &MessageSchema, inputs: &[Json]) -> Vec<Value> {
+    pub(crate) fn values_for(message: &MessageSchema, inputs: &[Json]) -> Vec<Value> {
         inputs
             .iter()
             .enumerate()
@@ -1333,7 +1340,7 @@ mod tests {
         frame.len() >= prefix.len() && &frame[..prefix.len()] == prefix
     }
 
-    fn vector_paths() -> Vec<PathBuf> {
+    pub(crate) fn vector_paths() -> Vec<PathBuf> {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
         let mut paths = fs::read_dir(directory)
             .unwrap()

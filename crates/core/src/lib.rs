@@ -9,6 +9,7 @@ use alloc::{string::String, vec::Vec};
 
 pub mod bits;
 pub mod crc;
+pub mod decoder;
 pub mod encoder;
 pub mod hash;
 pub mod predictor;
@@ -16,6 +17,7 @@ pub mod quant;
 pub mod slot;
 pub mod tol;
 
+pub use decoder::{DecodeError, Decoded, Decoder, DecoderConfig};
 pub use encoder::{ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, Presence};
 pub use slot::{ScalarType, Slot};
 
