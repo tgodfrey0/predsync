@@ -1,4 +1,7 @@
-//! Shared helpers for the golden-vector and differential integration tests.
+//! Shared helpers for the golden-vector, differential and guarantee tests.
+
+pub mod channel;
+pub mod signals;
 
 use predsync_compiler::parse_schema;
 use predsync_core::predictor::{

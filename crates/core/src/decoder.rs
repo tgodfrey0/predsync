@@ -157,6 +157,19 @@ impl Decoder {
             .flat_map(|state| state.predictors.iter().map(PredictorState::state_hash))
     }
 
+    /// Whether each predictor field is trusted, in predictor-field order.
+    pub fn field_trust(&self, message_index: usize) -> impl Iterator<Item = bool> + '_ {
+        self.message_states
+            .get(message_index)
+            .into_iter()
+            .flat_map(|state| {
+                state
+                    .states
+                    .iter()
+                    .map(|field_state| *field_state == FieldState::Trusted)
+            })
+    }
+
     fn parse(&mut self, frame: &[u8]) -> Result<Parsed, DecodeError> {
         if frame.len() < usize::from(self.id_byte_present) + 5 {
             return Err(DecodeError::TooShort);
@@ -689,6 +702,21 @@ mod tests {
 
     fn hashes(decoder: &Decoder, message_index: usize) -> Vec<u64> {
         decoder.state_hashes(message_index).collect()
+    }
+
+    #[test]
+    fn field_trust_tracks_reset_and_gap() {
+        let set = one_f64("field_trust");
+        let mut decoder = decoder(&set);
+        assert_eq!(decoder.field_trust(0).collect::<Vec<_>>(), vec![false]);
+
+        let reset = build_frame(None, 0, 1, &[Presence::Reset], &f64_bytes(1.0));
+        decoder.feed(&reset).unwrap();
+        assert_eq!(decoder.field_trust(0).collect::<Vec<_>>(), vec![true]);
+
+        let gap = build_frame(None, 2, 3, &[Presence::Included], &f64_bytes(2.0));
+        decoder.feed(&gap).unwrap();
+        assert_eq!(decoder.field_trust(0).collect::<Vec<_>>(), vec![false]);
     }
 
     fn encode_series(
