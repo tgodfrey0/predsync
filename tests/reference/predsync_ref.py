@@ -982,7 +982,8 @@ class Encoder:
                 counts["n_reset"] += 1
             if code != Presence.RESET:
                 self.since_refresh[slot] += 1
-                self.since_reset[slot] += 1
+            # The reset counter includes the committed Reset frame, so Reset -> Reset is K_R.
+            self.since_reset[slot] += 1
         self.seq = (self.seq + 1) & 0xFF
         self.last_t = plan.t
         self.started = True

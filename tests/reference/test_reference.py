@@ -101,6 +101,38 @@ class ReferenceTests(unittest.TestCase):
         right.update(3, 9.0)
         self.assertNotEqual(left.state_hash(), right.state_hash())
 
+    def _presence_codes(self, sync_line, period):
+        source = (
+            "name: schedule\n"
+            "sync:\n"
+            f"  {sync_line}: {period}\n"
+            "fields:\n"
+            "  - name: x\n"
+            "    type: f64\n"
+            "    predictor: {kind: hold_last}\n"
+            "    tolerance: {abs: 0.1}\n"
+        )
+        encoder = ref.Encoder(ref.SchemaSet.from_source(source), 0, ref.EncoderConfig())
+        out = bytearray(64)
+        codes = []
+        for frame in range(4 * period + 2):
+            plan = encoder.plan([0.0], frame * 1_000_000)
+            codes.append(plan.presence[0])
+            encoder.commit(plan, out)
+        return codes
+
+    def test_refresh_interval_exactly_k_frames(self):
+        codes = self._presence_codes("refresh", 3)
+        frames = [i for i, code in enumerate(codes) if code == ref.Presence.REFRESH]
+        self.assertEqual(len(frames), 4)
+        self.assertEqual([b - a for a, b in zip(frames, frames[1:])], [3, 3, 3])
+
+    def test_reset_interval_exactly_k_r_frames(self):
+        codes = self._presence_codes("reset", 4)
+        frames = [i for i, code in enumerate(codes) if code == ref.Presence.RESET]
+        self.assertEqual(len(frames), 5)
+        self.assertEqual([b - a for a, b in zip(frames, frames[1:])], [4, 4, 4, 4])
+
     def test_all_golden_vectors_pass(self):
         failures = run_vectors.run_all(ROOT / "tests" / "vectors")
         self.assertEqual(failures, [], "\n".join(failures))

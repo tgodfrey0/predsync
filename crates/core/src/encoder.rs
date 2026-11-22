@@ -520,7 +520,7 @@ impl Encoder {
                     predictor.state.reset();
                     update_predictor(&mut predictor.state, field, final_value, plan.t)?;
                     predictor.since_refresh = 0;
-                    predictor.since_reset = 0;
+                    predictor.since_reset = 1;
                     info.n_reset += 1;
                 }
             }
@@ -1780,9 +1780,6 @@ mod tests {
             let info = encoder.encode(&values, t * 1_000_000, &mut out).unwrap();
             if t == 0 {
                 assert_eq!(info.n_reset, 3);
-                for slot in &mut encoder.predictors {
-                    slot.since_reset = 1;
-                }
             } else {
                 assert_eq!(info.n_reset, 1);
                 assert_eq!(info.n_predicted, 2);
@@ -1976,10 +1973,10 @@ mod tests {
             Value::Scalar(Slot::from_f64(0.0)),
             Value::Scalar(Slot::from_u8(7)),
         ];
-        for t in 0..=2 {
+        for t in 0..=1 {
             encoder.encode(&values, t * 1_000_000, &mut out).unwrap();
         }
-        let plan = encoder.plan(&values, 3_000_000).unwrap();
+        let plan = encoder.plan(&values, 2_000_000).unwrap();
         let info = encoder.commit(plan.clone(), &mut out).unwrap();
         assert_eq!(info.n_reset, 1);
         assert_eq!(info.n_predicted, 2);
@@ -2304,8 +2301,8 @@ mod tests {
                 Presence::Predicted,
                 Presence::Predicted,
                 Presence::Refresh,
-                Presence::Predicted,
                 Presence::Reset,
+                Presence::Predicted,
             ]
         );
     }
@@ -2385,6 +2382,66 @@ mod tests {
         assert_eq!(fast_counts[3], (1, 0, 0, 0));
         assert_eq!(fast_ticks, vec![[0, 0], [3, 0], [6, 0], [9, 0]]);
         assert_eq!(slow_ticks, vec![[0, 0], [1, 0], [2, 0], [3, 0]]);
+    }
+
+    #[test]
+    fn refresh_interval_exactly_k_frames() {
+        let set = schema(&[
+            "name: refresh_interval",
+            "sync:",
+            "  refresh: 3",
+            "fields:",
+            "  - name: x",
+            "    type: f64",
+            "    predictor: {kind: hold_last}",
+            "    tolerance: {abs: 0.1}",
+        ]);
+        let mut encoder = make_encoder(&set, config());
+        let mut out = vec![0u8; 64];
+        let mut frames = Vec::new();
+        for t in 0..14u64 {
+            let plan = encoder
+                .plan(&[Value::Scalar(Slot::from_f64(0.0))], t * 1_000_000)
+                .unwrap();
+            if plan.presence[0] == Presence::Refresh {
+                frames.push(t);
+            }
+            encoder.commit(plan, &mut out).unwrap();
+        }
+        assert_eq!(frames, vec![4, 7, 10, 13]);
+        for pair in frames.windows(2) {
+            assert_eq!(pair[1] - pair[0], 3);
+        }
+    }
+
+    #[test]
+    fn reset_interval_exactly_k_r_frames() {
+        let set = schema(&[
+            "name: reset_interval",
+            "sync:",
+            "  reset: 4",
+            "fields:",
+            "  - name: x",
+            "    type: f64",
+            "    predictor: {kind: hold_last}",
+            "    tolerance: {abs: 0.1}",
+        ]);
+        let mut encoder = make_encoder(&set, config());
+        let mut out = vec![0u8; 64];
+        let mut frames = Vec::new();
+        for t in 0..17u64 {
+            let plan = encoder
+                .plan(&[Value::Scalar(Slot::from_f64(0.0))], t * 1_000_000)
+                .unwrap();
+            if plan.presence[0] == Presence::Reset {
+                frames.push(t);
+            }
+            encoder.commit(plan, &mut out).unwrap();
+        }
+        assert_eq!(frames, vec![0, 4, 8, 12, 16]);
+        for pair in frames.windows(2) {
+            assert_eq!(pair[1] - pair[0], 4);
+        }
     }
 
     fn number_slot(value: f64) -> Value {
