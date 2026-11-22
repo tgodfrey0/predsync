@@ -1,0 +1,13 @@
+namespace: robot
+name: pose
+sync:
+  refresh: 10
+  reset: 50
+  max_resets_per_frame: 2
+fields:
+  - name: x
+    type: f64
+    quantise: 0.01
+    range: [-100.0, 100.0]
+    predictor: { kind: linear, window: 5 }
+    tolerance: { abs: 0.01, rel: 0.01, mode: all }

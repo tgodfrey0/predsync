@@ -1,0 +1,5 @@
+namespace: robot
+name: joint
+fields:
+  - name: angle
+    type: f32

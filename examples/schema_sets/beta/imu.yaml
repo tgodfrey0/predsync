@@ -1,0 +1,5 @@
+namespace: sensor
+name: imu
+fields:
+  - name: accel_x
+    type: f64

@@ -1,0 +1,6 @@
+namespace: robot
+name: waypoints
+fields:
+  - name: ids
+    type: "list[u16]"
+    max_len: 32

@@ -1,0 +1,5 @@
+namespace: robot
+name: status
+fields:
+  - name: code
+    type: u8
