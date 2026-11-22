@@ -1,0 +1,11 @@
+[package]
+name = "predsync-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+predsync-compiler = { path = "../../crates/compiler" }
+predsync-core = { path = "../../crates/core" }
+predsync-schema = { path = "../../crates/schema" }

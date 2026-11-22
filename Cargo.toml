@@ -3,6 +3,7 @@ members = [
     "crates/schema",
     "crates/core",
     "crates/compiler",
+    "tests/testkit",
 ]
 resolver = "2"
 
