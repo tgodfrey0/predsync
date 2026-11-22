@@ -1359,6 +1359,7 @@ pub(crate) mod tests {
                     .is_some_and(|extension| extension == "json")
                     && !name.starts_with("predictor_")
                     && name != "traces.manifest.json"
+                    && name != "message_ids.json"
             })
             .collect::<Vec<_>>();
         paths.sort();

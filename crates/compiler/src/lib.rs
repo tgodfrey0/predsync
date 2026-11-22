@@ -1,5 +1,6 @@
 //! YAML parsing, validation and code generation tools.
 
+pub mod check;
 pub mod validate;
 pub mod yaml;
 

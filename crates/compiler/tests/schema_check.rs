@@ -257,6 +257,32 @@ fn example_sets_parse_cleanly() {
 }
 
 #[test]
+fn cli_returns_one_on_collision() {
+    let (left, right) = colliding_names();
+    let temp = TempSets::new("cli-collision");
+    let dir = temp.set(
+        "set",
+        &[
+            ("a.yaml", message_yaml(&left, None)),
+            ("b.yaml", message_yaml(&right, None)),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_predsync"))
+        .arg("schema_check")
+        .arg("--set")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "collision printed a table");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&left) && stderr.contains(&right),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn single_file_set_is_supported() {
     let temp = TempSets::new("single-file");
     let file = temp.root.join("pose.yaml");

@@ -308,8 +308,10 @@ pub fn all_vector_paths() -> Vec<PathBuf> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
             path.extension()
                 .is_some_and(|extension| extension == "json")
+                && name != "message_ids.json"
         })
         .collect::<Vec<_>>();
     paths.sort();

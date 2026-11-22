@@ -1,7 +1,7 @@
 {
-  "robot.joint": 50,
-  "robot.pose": 111,
-  "robot.status": 145,
-  "robot.waypoints": 245,
-  "sensor.imu": 151
+  "robot.joint": 73,
+  "robot.pose": 205,
+  "robot.status": 32,
+  "robot.waypoints": 244,
+  "sensor.imu": 69
 }
