@@ -114,7 +114,10 @@ impl FieldType {
 
     /// Whether this field is delivered by exact equality rather than tolerance.
     pub fn is_opaque(&self) -> bool {
-        !self.is_numeric()
+        matches!(
+            self,
+            Self::String | Self::List(_) | Self::Scalar(ScalarType::Bool | ScalarType::Enum(_))
+        )
     }
 
     /// Whether this type requires `max_len`.

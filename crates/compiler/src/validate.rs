@@ -164,7 +164,7 @@ fn validate_predictor_and_tolerance(
     if field.tolerance.is_some() && field.ty.is_opaque() {
         return Err(SchemaError::ToleranceNotAllowedForType(index));
     }
-    if field.predictor.is_some() && field.tolerance.is_none() && field.ty.is_numeric() {
+    if field.predictor.is_some() && field.tolerance.is_none() && !field.ty.is_opaque() {
         return Err(SchemaError::PredictorWithoutTolerance(index));
     }
     if field.tolerance.is_some() && field.predictor.is_none() {

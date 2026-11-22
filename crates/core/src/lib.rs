@@ -16,7 +16,28 @@ pub mod quant;
 pub mod slot;
 pub mod tol;
 
+pub use encoder::{ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, Presence};
 pub use slot::{ScalarType, Slot};
+
+/// The trust state of one decoded field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Validity {
+    /// The value was received or checked this frame.
+    Valid,
+    /// The value came from the receiver's predictor.
+    Predicted,
+    /// No trustworthy value is available.
+    Unknown,
+    /// A refresh did not match the receiver's prediction.
+    ReSync,
+}
+
+/// One decoded field and its trust state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldOut {
+    pub validity: Validity,
+    pub value: Value,
+}
 
 /// A field value at the core API boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]

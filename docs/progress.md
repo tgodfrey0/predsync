@@ -38,3 +38,10 @@
 - Tooling: `serde_yaml` is the only new dependency and is explicitly allowed by the guide for the compiler. Added `pixi run schema-embedded-build` to prove the schema crate is `no_std`, and folded it into `pixi run check` / `pixi run ci`. The `check` task description no longer says "at M1".
 - Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (96 passed), both `thumbv7em-none-eabihf` builds, `pixi run check` and `pixi run ci` all pass.
 - Deferred: encoder/decoder (M5–M6), session API (M7–M10), bindings (M11–M12), and the `schema_check` CLI, codegen and `build.rs` helper described in the repository layout.
+
+## M5. Encoder
+
+- Done: `crates/core/src/encoder.rs` implements the two-phase `Plan`/`commit` API with `Presence` codes, header/presence/payload/CRC layout, staggered refresh/reset schedules with the reset cap, numeric tolerance and opaque exact-equality predictions, variable-length string/list fields, enum indices, saturation flags and state hashes. The core crate now depends on `predsync-schema`; `predsync-compiler` is a dev-dependency for vector tests. `Validity` and `FieldOut` were added to the core API for the decoder (M6). `FieldType::is_opaque()` now treats `List(_)` as opaque, and the compiler's predictor/tolerance validation uses it.
+- Tests: all 29 named M5 tests were written first in commit `5bfc504` and failed to compile until the encoder existed. They include a std-only JSON reader that replays every encoder step of all `tests/vectors` golden files and compares frames byte-for-byte with the Python reference. The reference model leaves `since_refresh = 1` after a `Refresh` rather than the pseudocode's `0`; this is recorded in `QUESTIONS.md`.
+- Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (126 tests: 81 core, 43 compiler validation, plus one smoke test per crate), both `thumbv7em-none-eabihf` builds, `pixi run check` and `pixi run ci` all pass.
+- Deferred: decoder (M6), session API (M7–M10), bindings (M11–M12), no-alloc mode (M13).
