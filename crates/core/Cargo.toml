@@ -12,3 +12,7 @@ test-support = []
 
 [dependencies]
 libm = "0.2"
+predsync-schema = { path = "../schema" }
+
+[dev-dependencies]
+predsync-compiler = { path = "../compiler" }

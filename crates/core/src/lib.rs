@@ -9,6 +9,7 @@ use alloc::{string::String, vec::Vec};
 
 pub mod bits;
 pub mod crc;
+pub mod encoder;
 pub mod hash;
 pub mod predictor;
 pub mod quant;
