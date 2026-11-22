@@ -31,3 +31,10 @@ Decision: add one read-only accessor, `Decoder::field_trust(message_index) -> im
 The plan names `g3_recovery_within_reset_period_on_one_way_link` and asks for extra bytes per frame against loss rate, but it does not say how to count a reset that the channel drops or a divergence that occurs after the last reset in a finite run.
 
 Decision: the recovery test first asserts that committed resets for a slot are no more than `RESET_PERIOD` apart, then asserts that every fresh divergence recovers on the first delivered Reset after it, with elapsed frames bounded by the number of scheduled reset opportunities × `RESET_PERIOD`. Divergences with no later delivered Reset are not observable and are ignored. The late-joiner test observes state-hash equality rather than requiring a particular frame type. The report measures the counterfactual bytes a sender would need if it could force true values during decoder-untrusted windows; actual wire bytes are unchanged because the encoder has no feedback. This keeps the guarantee executable without pretending a lost reset is delivered.
+
+## M9: `schema_check` table shape and golden-file location (resolved)
+
+The plan fixes `tests/vectors/message_ids.json` as the shared golden file but does not define the table shape when one message appears in several receiver sets. Adding that JSON under `tests/vectors` also made the existing scenario-vector loaders try to parse it as an encode/decode vector.
+
+Decision: the table has one row per message per set, sorted by qualified name then set label. This makes `same_message_same_id_in_all_sets` directly observable and keeps the `sets` column simple. Set labels are the path's file name, not its absolute path, so the CLI output is stable across checkouts. The golden path remains normative; the core encoder vector loader and testkit vector dispatcher now skip `message_ids.json` explicitly, as the Python runner already did. The CLI parses its two arguments manually to avoid adding a dependency to the compiler, and maps every check failure (not just collisions) to exit code 1.
+
