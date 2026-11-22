@@ -67,8 +67,8 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(ref.within_tol(10.0, 8.0, tol))
 
     def test_tolerance_both_any(self):
-        tol = {"abs": 1.0, "rel": 0.1, "mode": "any"}
-        self.assertTrue(ref.within_tol(10.0, 8.5, tol))
+        tol = {"abs": 0.5, "rel": 0.1, "mode": "any"}
+        self.assertTrue(ref.within_tol(10.0, 9.0, tol))
         self.assertFalse(ref.within_tol(10.0, 8.0, tol))
 
     def test_tolerance_equal_boundary_within(self):

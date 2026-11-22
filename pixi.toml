@@ -34,13 +34,21 @@ cmd = "cargo build -p predsync-core --no-default-features --features alloc --tar
 description = "Cross-build the core for thumbv7em-none-eabihf"
 
 [tasks.reference-model]
-cmd = "python -c \"from pathlib import Path; import subprocess, sys; f = Path('tests/reference/run_vectors.py'); sys.exit(subprocess.call([sys.executable, str(f)]) if f.exists() else 0)\""
-description = "Run the reference vectors when M1 has added them"
+cmd = "python tests/reference/run_vectors.py"
+description = "Run every golden vector against the reference model"
+
+[tasks.reference-tests]
+cmd = "python tests/reference/test_reference.py"
+description = "Run reference model self-tests and every golden vector"
+
+[tasks.gen-differential]
+cmd = "python tests/reference/gen_differential.py"
+description = "Regenerate the seeded differential vectors for human review"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "embedded-build"]
-description = "Run every check that is green at M0"
+depends-on = ["fmt", "clippy", "test", "embedded-build", "reference-tests", "reference-model"]
+description = "Run every check that is green at M1"
 
 [tasks.ci]
-depends-on = ["check", "reference-model"]
+depends-on = ["check"]
 description = "Run the full CI task set"

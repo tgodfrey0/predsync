@@ -1,0 +1,697 @@
+{
+  "name": "diff_seed_3",
+  "schema_yaml": "name: diff\nsync:\n  refresh: 6\n  reset: 24\nfields:\n  - name: x\n    type: f64\n    quantise: 0.25\n    range: [-10.0, 10.0]\n    predictor: {kind: linear, window: 3}\n    tolerance: {abs: 0.375}\n  - name: y\n    type: f64\n    quantise: 0.25\n    range: [-10.0, 10.0]\n    predictor: {kind: linear, window: 3}\n    tolerance: {abs: 0.375}\n",
+  "encoder": {
+    "tick_ns": 1000000,
+    "max_resets_per_frame": null
+  },
+  "decoder": {
+    "resync_n": 3
+  },
+  "steps": [
+    {
+      "op": "encode",
+      "now_ns": 0,
+      "values": [
+        0.13,
+        0.49
+      ],
+      "expect": {
+        "frame_hex": "0000000f29154f0e",
+        "n_predicted": 0,
+        "n_included": 0,
+        "n_refresh": 0,
+        "n_reset": 2,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 0
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.25
+        },
+        {
+          "validity": "Valid",
+          "value": 0.5
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 1000000,
+      "values": [
+        0.19,
+        0.12
+      ],
+      "expect": {
+        "frame_hex": "010100052914d363",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 3
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.25
+        },
+        {
+          "validity": "Valid",
+          "value": 0.0
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 2000000,
+      "values": [
+        0.24,
+        0.18
+      ],
+      "expect": {
+        "frame_hex": "02020004292a3b",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 6
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Predicted",
+          "value": 0.25
+        },
+        {
+          "validity": "Valid",
+          "value": 0.25
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 3000000,
+      "values": [
+        0.67,
+        -0.14
+      ],
+      "expect": {
+        "frame_hex": "030300012b7f71",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "encode",
+      "now_ns": 4000000,
+      "values": [
+        1.18,
+        -0.27
+      ],
+      "expect": {
+        "frame_hex": "0404000053ed",
+        "n_predicted": 2,
+        "n_included": 0,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "encode",
+      "now_ns": 5000000,
+      "values": [
+        1.51,
+        -0.68
+      ],
+      "expect": {
+        "frame_hex": "05050005ae129dfa",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 11
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.5
+        },
+        {
+          "validity": "Valid",
+          "value": -0.75
+        }
+      ],
+      "missed": 2,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 6000000,
+      "values": [
+        0.96,
+        -0.34
+      ],
+      "expect": {
+        "frame_hex": "06060005ac1315c9",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 14
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.0
+        },
+        {
+          "validity": "Valid",
+          "value": -0.25
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 7000000,
+      "values": [
+        0.68,
+        -0.23
+      ],
+      "expect": {
+        "frame_hex": "07070005ab13728b",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 17
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.75
+        },
+        {
+          "validity": "Valid",
+          "value": -0.25
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 8000000,
+      "values": [
+        0.55,
+        0.12
+      ],
+      "expect": {
+        "frame_hex": "0808000a2a146b77",
+        "n_predicted": 0,
+        "n_included": 0,
+        "n_refresh": 2,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 20
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.5
+        },
+        {
+          "validity": "Valid",
+          "value": 0.0
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 9000000,
+      "values": [
+        0.82,
+        0.21
+      ],
+      "expect": {
+        "frame_hex": "090900012b79e1",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 23
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.75
+        },
+        {
+          "validity": "Unknown",
+          "value": null
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 10000000,
+      "values": [
+        0.38,
+        0.05
+      ],
+      "expect": {
+        "frame_hex": "0a0a00000a53",
+        "n_predicted": 2,
+        "n_included": 0,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "encode",
+      "now_ns": 11000000,
+      "values": [
+        0.37,
+        -0.24
+      ],
+      "expect": {
+        "frame_hex": "0b0b0005a91306fe",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 27
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.25
+        },
+        {
+          "validity": "Valid",
+          "value": -0.25
+        }
+      ],
+      "missed": 1,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 12000000,
+      "values": [
+        0.7,
+        0.19
+      ],
+      "expect": {
+        "frame_hex": "0c0c0005ab140495",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 30
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 0.75
+        },
+        {
+          "validity": "Valid",
+          "value": 0.25
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 13000000,
+      "values": [
+        1.1,
+        0.28
+      ],
+      "expect": {
+        "frame_hex": "0d0d00012c3aca",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 33
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.0
+        },
+        {
+          "validity": "Unknown",
+          "value": null
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 14000000,
+      "values": [
+        0.99,
+        -0.04
+      ],
+      "expect": {
+        "frame_hex": "0e0e00092c14bdef",
+        "n_predicted": 0,
+        "n_included": 1,
+        "n_refresh": 1,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 36
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.0
+        },
+        {
+          "validity": "Valid",
+          "value": 0.0
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 15000000,
+      "values": [
+        1.49,
+        -0.61
+      ],
+      "expect": {
+        "frame_hex": "0f0f00062e131aed",
+        "n_predicted": 0,
+        "n_included": 1,
+        "n_refresh": 1,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 39
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.5
+        },
+        {
+          "validity": "Valid",
+          "value": -0.5
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 16000000,
+      "values": [
+        1.62,
+        -0.38
+      ],
+      "expect": {
+        "frame_hex": "10100000eaba",
+        "n_predicted": 2,
+        "n_included": 0,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 42
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Unknown",
+          "value": null
+        },
+        {
+          "validity": "Unknown",
+          "value": null
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 17000000,
+      "values": [
+        1.41,
+        -0.33
+      ],
+      "expect": {
+        "frame_hex": "11110005ae135820",
+        "n_predicted": 0,
+        "n_included": 2,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 45
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.5
+        },
+        {
+          "validity": "Valid",
+          "value": -0.25
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 18000000,
+      "values": [
+        0.93,
+        -0.14
+      ],
+      "expect": {
+        "frame_hex": "121200012cde65",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "op": "deliver",
+      "from_step": 48
+    },
+    {
+      "op": "expect_decoded",
+      "fields": [
+        {
+          "validity": "Valid",
+          "value": 1.0
+        },
+        {
+          "validity": "Unknown",
+          "value": null
+        }
+      ],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 19000000,
+      "values": [
+        1.52,
+        -0.42
+      ],
+      "expect": {
+        "frame_hex": "131300012e3351",
+        "n_predicted": 1,
+        "n_included": 1,
+        "n_refresh": 0,
+        "n_reset": 0,
+        "bound_applies": [
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

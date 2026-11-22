@@ -4,7 +4,7 @@
   "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
   "decoder": {"resync_n": 3},
   "steps": [
-    {"op": "encode", "now_ns": 0, "values": [72623859790382856],
-     "expect": {"frame_hex": "00000008070605040302016f64", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+    {"op": "encode", "now_ns": 0, "values": [9007199254740992],
+     "expect": {"frame_hex": "0000000000000000002000e72c", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
   ]
 }

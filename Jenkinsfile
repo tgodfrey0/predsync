@@ -22,6 +22,11 @@ pipeline {
                 sh 'pixi run embedded-build'
             }
         }
+        stage('reference-tests') {
+            steps {
+                sh 'pixi run reference-tests'
+            }
+        }
         stage('reference-model') {
             steps {
                 sh 'pixi run reference-model'
