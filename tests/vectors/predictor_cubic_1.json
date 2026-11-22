@@ -1,0 +1,7 @@
+{
+  "name": "cubic_uniform",
+  "kind": "cubic",
+  "window": 4,
+  "samples": [[0, 0.0], [1, 1.0], [2, 8.0], [3, 27.0]],
+  "queries": [{"t": 4, "expect": 64.0}]
+}

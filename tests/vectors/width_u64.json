@@ -1,0 +1,10 @@
+{
+  "name": "width_u64",
+  "schema_yaml": "name: wu64\nfields:\n  - name: v\n    type: u64\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": [72623859790382856],
+     "expect": {"frame_hex": "00000008070605040302016f64", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+  ]
+}

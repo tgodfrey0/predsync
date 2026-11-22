@@ -1,0 +1,7 @@
+{
+  "name": "quadratic_nonuniform",
+  "kind": "quadratic",
+  "window": 3,
+  "samples": [[0, 0.0], [2, 4.0], [4, 16.0]],
+  "queries": [{"t": 6, "expect": 36.0}]
+}

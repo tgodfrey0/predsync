@@ -1,0 +1,10 @@
+{
+  "name": "crc_check",
+  "schema_yaml": "name: crc\nfields:\n  - name: x\n    type: f32\n    predictor: {kind: linear, window: 2}\n    tolerance: {abs: 0.01}\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "feed_hex", "hex": "3132333435363738396e90",
+     "expect": {"error": "Malformed"}}
+  ]
+}

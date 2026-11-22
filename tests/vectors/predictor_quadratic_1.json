@@ -1,0 +1,7 @@
+{
+  "name": "quadratic_uniform",
+  "kind": "quadratic",
+  "window": 3,
+  "samples": [[0, 0.0], [1, 1.0], [2, 4.0]],
+  "queries": [{"t": 3, "expect": 9.0}]
+}

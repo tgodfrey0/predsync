@@ -1,0 +1,10 @@
+{
+  "name": "width_bool",
+  "schema_yaml": "name: wbool\nfields:\n  - name: v\n    type: bool\n    predictor: {kind: hold_last}\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": [true],
+     "expect": {"frame_hex": "000000030196f4", "n_reset": 1, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+  ]
+}

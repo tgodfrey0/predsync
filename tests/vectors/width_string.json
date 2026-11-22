@@ -1,0 +1,10 @@
+{
+  "name": "width_string",
+  "schema_yaml": "name: wstring\nfields:\n  - name: v\n    type: string\n    max_len: 8\n    predictor: {kind: hold_last}\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": ["hi"],
+     "expect": {"frame_hex": "00000003020068699bf2", "n_reset": 1, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+  ]
+}

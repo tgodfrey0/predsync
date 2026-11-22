@@ -1,0 +1,10 @@
+{
+  "name": "width_f32",
+  "schema_yaml": "name: wf32\nfields:\n  - name: v\n    type: f32\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": [1.5],
+     "expect": {"frame_hex": "0000000000c03fae8f", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+  ]
+}

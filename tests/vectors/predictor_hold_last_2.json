@@ -1,0 +1,7 @@
+{
+  "name": "hold_last_slides",
+  "kind": "hold_last",
+  "window": 2,
+  "samples": [[0, -2.0], [1, 7.0]],
+  "queries": [{"t": 5, "expect": 7.0}]
+}

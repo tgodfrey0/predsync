@@ -1,0 +1,7 @@
+{
+  "name": "hold_last_single",
+  "kind": "hold_last",
+  "window": 1,
+  "samples": [[0, 3.5]],
+  "queries": [{"t": 10, "expect": 3.5}]
+}

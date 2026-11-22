@@ -1,0 +1,7 @@
+{
+  "name": "linear_nonuniform",
+  "kind": "linear",
+  "window": 2,
+  "samples": [[0, 1.0], [2, 3.0]],
+  "queries": [{"t": 3, "expect": 4.0}, {"t": 6, "expect": 7.0}]
+}

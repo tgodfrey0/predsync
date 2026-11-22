@@ -1,0 +1,13 @@
+{
+  "name": "stale_frame",
+  "schema_yaml": "name: stale\nfields:\n  - name: v\n    type: u8\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": [7],
+     "expect": {"frame_hex": "000000076188", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}},
+    {"op": "deliver", "from_step": 0},
+    {"op": "expect_decoded", "fields": [{"validity": "Valid", "value": 7}], "missed": 0, "resynced": false},
+    {"op": "deliver", "from_step": 0, "expect": {"error": "StaleFrame"}}
+  ]
+}

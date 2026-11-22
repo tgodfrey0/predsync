@@ -1,0 +1,10 @@
+{
+  "name": "width_list",
+  "schema_yaml": "name: wlist\nfields:\n  - name: v\n    type: \"list[u16]\"\n    max_len: 3\n",
+  "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
+  "decoder": {"resync_n": 3},
+  "steps": [
+    {"op": "encode", "now_ns": 0, "values": [[1, 515]],
+     "expect": {"frame_hex": "00000002000100030270ac", "n_reset": 0, "n_included": 0, "n_predicted": 0, "n_refresh": 0, "bound_applies": [true]}}
+  ]
+}

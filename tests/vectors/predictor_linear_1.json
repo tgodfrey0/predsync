@@ -1,0 +1,7 @@
+{
+  "name": "linear_uniform",
+  "kind": "linear",
+  "window": 2,
+  "samples": [[0, 0.0], [1, 1.0]],
+  "queries": [{"t": 2, "expect": 2.0}, {"t": 5, "expect": 5.0}]
+}
