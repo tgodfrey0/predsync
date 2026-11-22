@@ -1,3 +1,8 @@
+/// Returns a fixed value used by the M0 scaffolding smoke test.
+pub fn compiler_smoke_value() -> u8 {
+    42
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
