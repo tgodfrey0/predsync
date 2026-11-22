@@ -129,10 +129,14 @@ def run_one(path):
 
 
 def run_all(directory):
-    """Run every non-predictor vector in ``directory`` and collect failures."""
+    """Run every scenario vector in ``directory`` and collect failures."""
     failures = []
     for path in sorted(Path(directory).glob("*.json")):
-        if path.name.startswith("predictor_") or path.name == "message_ids.json":
+        if (
+            path.name.startswith("predictor_")
+            or path.name == "message_ids.json"
+            or path.name == "traces.manifest.json"
+        ):
             continue
         failures.extend(f"{path.name}: {failure}" for failure in run_one(path))
     return failures

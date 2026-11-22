@@ -1,0 +1,8 @@
+{
+  "generator": "tests/reference/gen_traces.py",
+  "version": 1,
+  "seed_start": 0,
+  "seed_end": 9999,
+  "frame_count": 20,
+  "hash": "028358a719480728c5159877b682c9a886daa26157d930bbe1c09be2c947300c"
+}

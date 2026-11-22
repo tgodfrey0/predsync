@@ -1,6 +1,10 @@
 pipeline {
     agent any
 
+    triggers {
+        cron('H 3 * * *')
+    }
+
     stages {
         stage('fmt') {
             steps {
@@ -30,6 +34,14 @@ pipeline {
         stage('reference-model') {
             steps {
                 sh 'pixi run reference-model'
+            }
+        }
+        stage('differential-full') {
+            when {
+                triggeredBy 'TimerTrigger'
+            }
+            steps {
+                sh 'pixi run differential-full'
             }
         }
         stage('docs') {
