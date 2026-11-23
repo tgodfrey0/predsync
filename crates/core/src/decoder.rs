@@ -60,11 +60,11 @@ enum FieldState {
     ReSync,
 }
 
-struct MessageState {
+struct MessageState<P> {
     fields: Vec<FieldInfo>,
     pred_indices: Vec<usize>,
     field_to_pred: Vec<Option<usize>>,
-    predictors: Vec<PredictorState>,
+    predictors: Vec<P>,
     states: Vec<FieldState>,
     expected_seq: u8,
     last_wire_ticks: Option<u16>,
@@ -82,17 +82,24 @@ struct Parsed {
 }
 
 /// Decoder for one incoming stream; message IDs dispatch within that stream.
-pub struct Decoder {
+pub struct Decoder<P: crate::encoder::PredictorBuilder = PredictorState> {
     messages: Vec<MessageSchema>,
-    message_states: Vec<MessageState>,
+    message_states: Vec<MessageState<P>>,
     id_byte_present: bool,
     resync_n: u8,
     crc_fail_streak: u32,
 }
 
-impl Decoder {
+impl Decoder<PredictorState> {
     /// Construct a decoder for every message in `set`.
     pub fn new(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
+        Self::with_predictors(set, cfg)
+    }
+}
+
+impl<P: crate::encoder::PredictorBuilder> Decoder<P> {
+    /// Construct a decoder with a custom predictor builder/set.
+    pub fn with_predictors(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
         let mut message_states = Vec::with_capacity(set.messages.len());
         for message in &set.messages {
             let mut fields = Vec::with_capacity(message.fields.len());
@@ -110,7 +117,7 @@ impl Decoder {
             }
             let mut predictors = Vec::with_capacity(pred_indices.len());
             for &field_index in &pred_indices {
-                predictors.push(make_predictor(
+                predictors.push(P::build(
                     &message.fields[field_index],
                     &fields[field_index],
                 )?);
@@ -154,7 +161,12 @@ impl Decoder {
         self.message_states
             .get(message_index)
             .into_iter()
-            .flat_map(|state| state.predictors.iter().map(PredictorState::state_hash))
+            .flat_map(|state| {
+                state
+                    .predictors
+                    .iter()
+                    .map(crate::predictor::Predictor::state_hash)
+            })
     }
 
     /// Whether each predictor field is trusted, in predictor-field order.
@@ -348,7 +360,7 @@ impl Decoder {
                         predictor.predict_opaque().cloned()
                     } else {
                         let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
-                        predictor.predict_numeric(t).map(|guess| {
+                        predictor.predict(t).map(|guess| {
                             FinalValue::Numeric(NumericFinal {
                                 value: deliver(guess, field.quant.as_ref(), slot_ty),
                                 q: None,
@@ -387,7 +399,7 @@ impl Decoder {
                             predictor.matches_opaque(&final_value.as_value(&spec.ty))
                         } else {
                             match (
-                                predictor.predict_numeric(t),
+                                predictor.predict(t),
                                 field.slot_ty,
                                 field.tolerance.as_ref(),
                                 numeric_final(final_value),

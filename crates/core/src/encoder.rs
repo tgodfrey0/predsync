@@ -300,21 +300,50 @@ impl crate::predictor::Predictor for PredictorState {
     }
 }
 
-struct PredictorSlot {
-    state: PredictorState,
+struct PredictorSlot<P> {
+    state: P,
     field_index: usize,
     since_refresh: u64,
     since_reset: u64,
 }
 
+/// Builds a predictor instance from schema/field info.
+pub trait PredictorBuilder: crate::predictor::Predictor + Sized {
+    fn build(spec: &FieldSchema, field: &FieldInfo) -> Result<Self, ConfigError>;
+
+    fn predict_opaque(&self) -> Option<&Value> {
+        None
+    }
+    fn matches_opaque(&self, _value: &Value) -> bool {
+        false
+    }
+    fn update_opaque(&mut self, _value: Value) {}
+}
+
+impl PredictorBuilder for PredictorState {
+    fn build(spec: &FieldSchema, field: &FieldInfo) -> Result<Self, ConfigError> {
+        make_predictor(spec, field)
+    }
+
+    fn predict_opaque(&self) -> Option<&Value> {
+        PredictorState::predict_opaque(self)
+    }
+    fn matches_opaque(&self, value: &Value) -> bool {
+        PredictorState::matches_opaque(self, value)
+    }
+    fn update_opaque(&mut self, value: Value) {
+        PredictorState::update_opaque(self, value)
+    }
+}
+
 /// Encoder for one message of a schema set.
-pub struct Encoder {
+pub struct Encoder<P: PredictorBuilder = PredictorState> {
     message: MessageSchema,
     id_byte_present: bool,
     fields: Vec<FieldInfo>,
     pred_indices: Vec<usize>,
     field_to_pred: Vec<Option<usize>>,
-    predictors: Vec<PredictorSlot>,
+    predictors: Vec<PredictorSlot<P>>,
     seq: u8,
     last_t: Option<u64>,
     started: bool,
@@ -323,9 +352,20 @@ pub struct Encoder {
     max_resets_per_frame: u8,
 }
 
-impl Encoder {
+impl Encoder<PredictorState> {
     /// Construct an encoder for `message_index` in `set`.
     pub fn new(
+        set: &SchemaSet,
+        message_index: usize,
+        cfg: EncoderConfig,
+    ) -> Result<Self, ConfigError> {
+        Self::with_predictors(set, message_index, cfg)
+    }
+}
+
+impl<P: PredictorBuilder> Encoder<P> {
+    /// Construct an encoder with a custom predictor builder/set.
+    pub fn with_predictors(
         set: &SchemaSet,
         message_index: usize,
         cfg: EncoderConfig,
@@ -358,7 +398,7 @@ impl Encoder {
         let mut predictors = Vec::with_capacity(n);
         for (slot, &field_index) in pred_indices.iter().enumerate() {
             let field = &fields[field_index];
-            let state = make_predictor(&message.fields[field_index], field)?;
+            let state = P::build(&message.fields[field_index], field)?;
             let refresh = refresh_period(message, &message.fields[field_index]).unwrap_or(0);
             let reset = reset_period(message, &message.fields[field_index]).unwrap_or(0);
             let divider = n as u64;
@@ -591,7 +631,7 @@ impl Encoder {
 
     fn prediction_good_static(
         message: &MessageSchema,
-        slot: &PredictorSlot,
+        slot: &PredictorSlot<P>,
         field: &FieldInfo,
         final_value: &FinalValue,
         t: u64,
@@ -601,7 +641,7 @@ impl Encoder {
                 .state
                 .matches_opaque(&final_value.as_value(&message.fields[slot.field_index].ty));
         }
-        let Some(guess) = slot.state.predict_numeric(t) else {
+        let Some(guess) = slot.state.predict(t) else {
             return false;
         };
         let Some(number) = numeric_final(final_value) else {
@@ -1041,8 +1081,8 @@ fn write_final(
     }
 }
 
-pub(crate) fn update_predictor(
-    state: &mut PredictorState,
+pub(crate) fn update_predictor<P: PredictorBuilder>(
+    state: &mut P,
     field: &FieldInfo,
     value: &FinalValue,
     t: u64,
@@ -1068,7 +1108,7 @@ pub(crate) fn update_predictor(
     } else {
         let number = numeric_final(value).ok_or(EncodeError::InvalidValue(0))?;
         state
-            .update_numeric(t, number.value)
+            .update(t, number.value)
             .map_err(|_| EncodeError::TimeNotAdvancing)
     }
 }
