@@ -82,7 +82,7 @@ pub enum EncodeError {
 
 /// A pure encoding decision; feed it to `Encoder::commit` to write a frame.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Plan {
+pub struct Plan<'a> {
     /// Presence code for each predictor field, in schema order among those fields.
     pub presence: Vec<Presence>,
     /// Unwrapped tick count derived from `now_ns / tick_ns`.
@@ -91,7 +91,7 @@ pub struct Plan {
     pub len: usize,
     /// Encoder generation; committing invalidates older plans.
     pub generation: u64,
-    finals: Vec<FinalValue>,
+    finals: Vec<FinalValue<'a>>,
 }
 
 /// Statistics and saturation flags returned by a successful commit.
@@ -111,28 +111,35 @@ pub struct EncodeInfo {
     pub bound_applies: Vec<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct NumericFinal {
     pub(crate) value: f64,
     pub(crate) q: Option<i64>,
     pub(crate) saturated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum FinalValue {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum FinalValue<'a> {
     Numeric(NumericFinal),
     Bool(bool),
     Enum(u64),
-    Str(String),
-    List(Vec<FinalValue>),
+    Str(&'a str),
+    List(&'a [Slot]),
 }
 
-impl FinalValue {
+impl<'a> FinalValue<'a> {
     #[allow(dead_code)]
-    pub(crate) fn saturated(&self) -> bool {
+    pub(crate) fn is_saturated(&self, spec: &FieldSchema, field: &FieldInfo) -> bool {
         match self {
             Self::Numeric(value) => value.saturated,
-            Self::List(items) => items.iter().any(Self::saturated),
+            Self::List(items) => {
+                let Some(elem) = field.element else { return false; };
+                let FieldType::List(elem_ty) = &spec.ty else { return false; };
+                items.iter().any(|slot| {
+                    normalise_typed_list_elem(spec, elem, elem_ty, *slot, 0)
+                        .is_ok_and(|f| matches!(f, FinalValue::Numeric(n) if n.saturated))
+                })
+            }
             _ => false,
         }
     }
@@ -163,9 +170,9 @@ impl FinalValue {
         match (self, ty) {
             (Self::Bool(flag), _) => Value::Scalar(Slot::from_bool(*flag)),
             (Self::Enum(index), _) => Value::Scalar(Slot::from_u64(*index)),
-            (Self::Str(text), _) => Value::Str(text.clone()),
+            (Self::Str(text), _) => Value::Str(String::from(*text)),
             (Self::List(items), FieldType::List(element)) => {
-                Value::List(items.iter().map(|item| item.as_slot(element)).collect())
+                Value::List(items.iter().map(|item| (*item)).collect())
             }
             (Self::Numeric(_), FieldType::Scalar(scalar)) => Value::Scalar(self.as_slot(scalar)),
             _ => Value::Scalar(Slot(0)),
@@ -489,13 +496,13 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
     }
 
     /// Decide how the next frame would be encoded without changing any state.
-    pub fn plan(&self, values: &[Value], now_ns: u64) -> Result<Plan, EncodeError> {
+    pub fn plan<'a>(&self, values: &'a [Value], now_ns: u64) -> Result<Plan<'a>, EncodeError> {
         let refs: Vec<crate::ValueRef<'_>> = values.iter().map(Value::as_ref).collect();
         self.plan_ref(&refs, now_ns)
     }
 
     /// Decide how the next frame would be encoded from borrowed values.
-    pub fn plan_ref(&self, values: &[crate::ValueRef<'_>], now_ns: u64) -> Result<Plan, EncodeError> {
+    pub fn plan_ref<'a>(&self, values: &[crate::ValueRef<'a>], now_ns: u64) -> Result<Plan<'a>, EncodeError> {
         if values.len() != self.fields.len() {
             return Err(EncodeError::WrongValueCount);
         }
@@ -574,7 +581,7 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
     }
 
     /// Write a planned frame and advance encoder state.
-    pub fn commit(&mut self, plan: Plan, out: &mut [u8]) -> Result<EncodeInfo, EncodeError> {
+    pub fn commit(&mut self, plan: Plan<'_>, out: &mut [u8]) -> Result<EncodeInfo, EncodeError> {
         if plan.generation != self.generation {
             return Err(EncodeError::StalePlan);
         }
@@ -629,7 +636,7 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
             bound_applies: plan
                 .finals
                 .iter()
-                .map(FinalValue::saturated)
+                .enumerate().map(|(i,f)| f.is_saturated(&self.message.fields[i], &self.fields[i]))
                 .map(|s| !s)
                 .collect(),
         };
@@ -703,7 +710,7 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
         message: &MessageSchema,
         slot: &PredictorSlot<P>,
         field: &FieldInfo,
-        final_value: &FinalValue,
+        final_value: &FinalValue<'_>,
         t: u64,
     ) -> bool {
         if field.kind.is_opaque() {
@@ -1025,14 +1032,14 @@ fn default_reset_cap(message: &MessageSchema, pred_indices: &[usize], n: usize) 
     (n.div_ceil(minimum).max(1).min(u8::MAX as usize)) as u8
 }
 
-fn normalise_typed(
+fn normalise_typed<'a>(
     _message: &MessageSchema,
     spec: &FieldSchema,
     _field: &FieldInfo,
     ty: &SchemaScalar,
-    input: &Value,
+    input: &'a Value,
     index: usize,
-) -> Result<FinalValue, EncodeError> {
+) -> Result<FinalValue<'a>, EncodeError> {
     match ty {
         SchemaScalar::Enum(_name) => {
             let Value::Scalar(slot) = input else {
@@ -1073,13 +1080,13 @@ fn normalise_typed(
 }
 
 
-fn normalise_typed_list_elem(
+fn normalise_typed_list_elem<'a>(
     spec: &FieldSchema,
     elem: ScalarDesc,
     ty: &SchemaScalar,
     item: Slot,
     index: usize,
-) -> Result<FinalValue, EncodeError> {
+) -> Result<FinalValue<'a>, EncodeError> {
     match ty {
         SchemaScalar::Enum(_) => {
             if item.0 >= u64::from(elem.enum_variants) { return Err(EncodeError::InvalidValue(index)); }
@@ -1099,13 +1106,13 @@ fn normalise_typed_list_elem(
         }
     }
 }
-fn normalise_ref(
+fn normalise_ref<'a>(
     _message: &MessageSchema,
     spec: &FieldSchema,
     field: &FieldInfo,
-    input: crate::ValueRef<'_>,
+    input: crate::ValueRef<'a>,
     index: usize,
-) -> Result<FinalValue, EncodeError> {
+) -> Result<FinalValue<'a>, EncodeError> {
     match &spec.ty {
         FieldType::Scalar(ty) => normalise_typed_ref(spec, field, ty, input, index),
         FieldType::String => match input {
@@ -1114,7 +1121,7 @@ fn normalise_ref(
                 if text.len() > limit {
                     return Err(EncodeError::TooLong(index));
                 }
-                Ok(FinalValue::Str(String::from(text)))
+                Ok(FinalValue::Str(text))
             }
             _ => Err(EncodeError::InvalidValue(index)),
         },
@@ -1126,23 +1133,22 @@ fn normalise_ref(
             if items.len() > limit {
                 return Err(EncodeError::TooLong(index));
             }
-            let mut finals = Vec::with_capacity(items.len());
             let elem_desc = field.element.ok_or(EncodeError::InvalidValue(index))?;
             for item in items {
-                finals.push(normalise_typed_list_elem(spec, elem_desc, element_ty, *item, index)?);
+                let _ = normalise_typed_list_elem(spec, elem_desc, element_ty, *item, index)?;
             }
-            Ok(FinalValue::List(finals))
+            Ok(FinalValue::List(items))
         }
     }
 }
 
-fn normalise_typed_ref(
+fn normalise_typed_ref<'a>(
     spec: &FieldSchema,
     field: &FieldInfo,
     ty: &SchemaScalar,
     input: crate::ValueRef<'_>,
     index: usize,
-) -> Result<FinalValue, EncodeError> {
+) -> Result<FinalValue<'a>, EncodeError> {
     match ty {
         SchemaScalar::Enum(_) => {
             let crate::ValueRef::Scalar(slot) = input else { return Err(EncodeError::InvalidValue(index)); };
@@ -1166,17 +1172,36 @@ fn normalise_typed_ref(
     }
 }
 
-fn normalise(
+fn normalise<'a>(
     message: &MessageSchema,
     spec: &FieldSchema,
     _field: &FieldInfo,
-    input: &Value,
+    input: &'a Value,
     index: usize,
-) -> Result<FinalValue, EncodeError> {
-    normalise_ref(message, spec, _field, input.as_ref(), index)
+) -> Result<FinalValue<'a>, EncodeError> {
+    match input {
+        Value::Str(text) => {
+            let limit = usize::from(spec.max_len.unwrap_or(0));
+            if text.len() > limit { return Err(EncodeError::TooLong(index)); }
+            if !matches!(spec.ty, FieldType::String) { return Err(EncodeError::InvalidValue(index)); }
+            Ok(FinalValue::Str(text.as_str()))
+        }
+        Value::List(items) => {
+            if let FieldType::List(element_ty) = &spec.ty {
+                let limit = usize::from(spec.max_len.unwrap_or(0));
+                if items.len() > limit { return Err(EncodeError::TooLong(index)); }
+                let elem_desc = _field.element.ok_or(EncodeError::InvalidValue(index))?;
+                for item in items {
+                    let _ = normalise_typed_list_elem(spec, elem_desc, element_ty, *item, index)?;
+                }
+                Ok(FinalValue::List(items.as_slice()))
+            } else { Err(EncodeError::InvalidValue(index)) }
+        }
+        _ => normalise_ref(message, spec, _field, input.as_ref(), index),
+    }
 }
 
-pub(crate) fn numeric_final(value: &FinalValue) -> Option<&NumericFinal> {
+pub(crate) fn numeric_final<'a>(value: &'a FinalValue<'a>) -> Option<&'a NumericFinal> {
     match value {
         FinalValue::Numeric(number) => Some(number),
         _ => None,
@@ -1206,14 +1231,32 @@ fn numeric_bits(value: f64, ty: Option<SlotScalar>) -> u64 {
     }
 }
 
-fn write_scalar_info(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue) -> Result<usize, EncodeError> {
+
+fn slot_to_final_scalar(item: Slot, child: &ScalarDesc) -> FinalValue<'static> {
+    match child.kind {
+        FieldKind::Bool => FinalValue::Bool(item.0 == 1),
+        FieldKind::Enum => FinalValue::Enum(item.0),
+        FieldKind::Numeric => {
+            let slot_ty = child.slot_ty.unwrap_or(SlotScalar::F64);
+            let sample = item.to_f64(slot_ty);
+            let (value, q, saturated) = if let Some(qs) = child.quant.as_ref() {
+                truth_value(sample, Some(qs), slot_ty)
+            } else {
+                (crate::quant::final_value(sample, slot_ty), None, false)
+            };
+            FinalValue::Numeric(NumericFinal { value, q, saturated })
+        }
+        FieldKind::Str | FieldKind::List => FinalValue::Enum(0),
+    }
+}
+fn write_scalar_info(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue<'_>) -> Result<usize, EncodeError> {
     write_scalar_raw(out, bit_pos, field.width, field.quant.as_ref(), field.slot_ty, value)
 }
-fn write_scalar_desc(out: &mut [u8], bit_pos: usize, field: &ScalarDesc, value: &FinalValue) -> Result<usize, EncodeError> {
+fn write_scalar_desc(out: &mut [u8], bit_pos: usize, field: &ScalarDesc, value: &FinalValue<'_>) -> Result<usize, EncodeError> {
     write_scalar_raw(out, bit_pos, field.width, field.quant.as_ref(), field.slot_ty, value)
 }
 fn write_scalar_raw(
-    out: &mut [u8], bit_pos: usize, width_u8: u8, quant: Option<&QuantSpec>, slot_ty: Option<SlotScalar>, value: &FinalValue,
+    out: &mut [u8], bit_pos: usize, width_u8: u8, quant: Option<&QuantSpec>, slot_ty: Option<SlotScalar>, value: &FinalValue<'_>,
 ) -> Result<usize, EncodeError> {
     let width = usize::from(width_u8);
     match value {
@@ -1232,7 +1275,7 @@ fn write_scalar_raw(
     bit_pos.checked_add(width).ok_or(EncodeError::TooLarge)
 }
 
-fn write_final(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue) -> Result<usize, EncodeError> {
+fn write_final(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue<'_>) -> Result<usize, EncodeError> {
     match value {
         FinalValue::Str(text) => {
             let mut position = bit_pos;
@@ -1249,8 +1292,9 @@ fn write_final(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalV
             let mut position = bit_pos;
             put_bits(out, position, 16, items.len() as u64)?;
             position = position.checked_add(16).ok_or(EncodeError::TooLarge)?;
-            for item in items {
-                position = write_scalar_desc(out, position, &child, item)?;
+            for item in *items {
+                let fv = slot_to_final_scalar(*item, &child);
+                position = write_scalar_desc(out, position, &child, &fv)?;
             }
             Ok(position)
         }
@@ -1294,7 +1338,7 @@ fn slot_scalar_to_schema(slot: Option<SlotScalar>) -> Option<predsync_schema::Sc
 pub(crate) fn update_predictor<P: PredictorBuilder>(
     state: &mut P,
     field: &FieldInfo,
-    value: &FinalValue,
+    value: &FinalValue<'_>,
     t: u64,
 ) -> Result<(), EncodeError> {
     if field.kind.is_opaque() {
@@ -1674,13 +1718,11 @@ pub(crate) mod tests {
         ]);
         let mut encoder = make_encoder(&set, config());
         let before = encoder.state_hashes().collect::<Vec<_>>();
-        let first = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(1.0))], 0)
-            .unwrap();
+        let __v_first = [Value::Scalar(Slot::from_f64(1.0))];
+            let first = encoder.plan(&__v_first, 0).unwrap();
         assert_eq!(first.generation, 0);
-        let second = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(2.0))], 1_000_000)
-            .unwrap();
+        let __v_second = [Value::Scalar(Slot::from_f64(2.0))];
+            let second = encoder.plan(&__v_second, 1_000_000).unwrap();
         assert_eq!(second.generation, 0);
         assert_eq!(second.t, 1);
         assert_eq!(encoder.state_hashes().collect::<Vec<_>>(), before);
@@ -1699,12 +1741,10 @@ pub(crate) mod tests {
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
-        let stale = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(0.0))], 0)
-            .unwrap();
-        let fresh = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(1.0))], 1_000_000)
-            .unwrap();
+        let __v_stale = [Value::Scalar(Slot::from_f64(0.0))];
+            let stale = encoder.plan(&__v_stale, 0).unwrap();
+        let __v_fresh = [Value::Scalar(Slot::from_f64(1.0))];
+            let fresh = encoder.plan(&__v_fresh, 1_000_000).unwrap();
         let mut out = vec![0u8; fresh.len];
         encoder.commit(fresh, &mut out).unwrap();
         let hashes = encoder.state_hashes().collect::<Vec<_>>();
@@ -1728,9 +1768,8 @@ pub(crate) mod tests {
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
-        let plan = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(3.0))], 0)
-            .unwrap();
+        let __v_plan = [Value::Scalar(Slot::from_f64(3.0))];
+            let plan = encoder.plan(&__v_plan, 0).unwrap();
         let hashes = encoder.state_hashes().collect::<Vec<_>>();
         let mut small = vec![0u8; plan.len - 1];
         assert_eq!(
@@ -1894,9 +1933,8 @@ pub(crate) mod tests {
         unavailable_encoder
             .encode(&[Value::Scalar(Slot::from_f64(0.0))], 0, &mut out)
             .unwrap();
-        let plan = unavailable_encoder
-            .plan(&[Value::Scalar(Slot::from_f64(1.0))], 1_000_000)
-            .unwrap();
+        let __v_plan = [Value::Scalar(Slot::from_f64(1.0))];
+            let plan = unavailable_encoder.plan(&__v_plan, 1_000_000).unwrap();
         assert_eq!(plan.presence, vec![Presence::Included]);
     }
 
@@ -1916,9 +1954,8 @@ pub(crate) mod tests {
         encoder
             .encode(&[Value::Scalar(Slot::from_f64(1.0))], 0, &mut out)
             .unwrap();
-        let plan = encoder
-            .plan(&[Value::Scalar(Slot::from_f64(1.2))], 1_000_000)
-            .unwrap();
+        let __v_plan = [Value::Scalar(Slot::from_f64(1.2))];
+            let plan = encoder.plan(&__v_plan, 1_000_000).unwrap();
         assert_eq!(plan.presence, vec![Presence::Predicted]);
         let info = encoder
             .encode(&[Value::Scalar(Slot::from_f64(1.2))], 2_000_000, &mut out)
@@ -1943,12 +1980,8 @@ pub(crate) mod tests {
         let sequence = [0.0, 0.0, 0.0, 10.0, 20.0, 20.0, 20.0];
         let mut codes = Vec::new();
         for (t, value) in sequence.into_iter().enumerate() {
-            let plan = encoder
-                .plan(
-                    &[Value::Scalar(Slot::from_f64(value))],
-                    t as u64 * 1_000_000,
-                )
-                .unwrap();
+            let v = [Value::Scalar(Slot::from_f64(value))];
+            let plan = encoder.plan(&v, t as u64 * 1_000_000).unwrap();
             codes.push(plan.presence[0]);
             encoder.commit(plan, &mut out).unwrap();
         }
@@ -2531,7 +2564,7 @@ pub(crate) mod tests {
             "    predictor: {kind: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
-        let plan = encoder.plan(&[Value::Str("hello".into())], 0).unwrap();
+        let __iv1 = [Value::Str("hello".into())]; let plan = encoder.plan(&__iv1, 0).unwrap();
         assert_eq!(plan.len, 3 + 1 + 2 + 5 + 2);
         let hashes = encoder.state_hashes().collect::<Vec<_>>();
         let mut small = vec![0u8; plan.len - 1];
@@ -2555,7 +2588,7 @@ pub(crate) mod tests {
         ]);
         let mut encoder = make_encoder(&set, config());
         let list = Value::List((0..32).map(Slot::from_u64).collect());
-        let plan = encoder.plan(&[list], 0).unwrap();
+        let __iv2 = [list]; let plan = encoder.plan(&__iv2, 0).unwrap();
         assert_eq!(plan.len, 3 + 2 + 32 * 8 + 2);
         let mut small = vec![0u8; plan.len - 1];
         assert_eq!(
@@ -2584,9 +2617,8 @@ pub(crate) mod tests {
         let mut out = vec![0u8; 64];
         let mut codes = Vec::new();
         for t in 0..6u64 {
-            let plan = encoder
-                .plan(&[Value::Str("a".into())], t * 1_000_000)
-                .unwrap();
+            let __v_plan = [Value::Str("a".into())];
+            let plan = encoder.plan(&__v_plan, t * 1_000_000).unwrap();
             codes.push(plan.presence[0]);
             encoder.commit(plan, &mut out).unwrap();
         }
@@ -2696,9 +2728,8 @@ pub(crate) mod tests {
         let mut out = vec![0u8; 64];
         let mut frames = Vec::new();
         for t in 0..14u64 {
-            let plan = encoder
-                .plan(&[Value::Scalar(Slot::from_f64(0.0))], t * 1_000_000)
-                .unwrap();
+            let v = [Value::Scalar(Slot::from_f64(0.0))];
+            let plan = encoder.plan(&v, t * 1_000_000).unwrap();
             if plan.presence[0] == Presence::Refresh {
                 frames.push(t);
             }
@@ -2726,9 +2757,8 @@ pub(crate) mod tests {
         let mut out = vec![0u8; 64];
         let mut frames = Vec::new();
         for t in 0..17u64 {
-            let plan = encoder
-                .plan(&[Value::Scalar(Slot::from_f64(0.0))], t * 1_000_000)
-                .unwrap();
+            let vals = [Value::Scalar(Slot::from_f64(0.0))];
+            let plan = encoder.plan(&vals, t * 1_000_000).unwrap();
             if plan.presence[0] == Presence::Reset {
                 frames.push(t);
             }
