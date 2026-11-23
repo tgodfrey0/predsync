@@ -194,3 +194,23 @@ impl<'a> OpaquePoolState<'a> {
         }
     }
 }
+
+/// Canonicalize a scalar/enum/bool slot into a u64 word.
+pub fn scalar_word(slot: crate::Slot) -> u64 {
+    slot.0
+}
+
+/// Canonicalize a numeric list element. Quantized: sign-extended q as u64 bits.
+/// Unquantized: raw wire bits.
+pub fn numeric_list_word(value: f64, q: Option<i64>, slot_ty: crate::slot::ScalarType) -> u64 {
+    if let Some(q) = q {
+        return q as u64;
+    }
+    crate::Slot::from_numeric(value, slot_ty).0
+}
+
+impl<'a> OpaquePoolState<'a> {
+    pub fn predict_ref(&self) -> Option<OpaqueRef<'_>> {
+        self.as_ref()
+    }
+}

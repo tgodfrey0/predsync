@@ -130,7 +130,7 @@ impl OpaqueHoldLast {
         #[cfg(feature="alloc")]
         {
             match &self.value {
-                Some(value) => opaque_hash(value),
+                Some(value) => crate::opaque::hash_value(value),
                 None => fnv1a64_update(FNV1A64_OFFSET, &[0]),
             }
         }
@@ -334,5 +334,37 @@ mod tests {
             hash_of(Value::List(vec![Slot(1), Slot(2)])),
             hash_of(Value::List(vec![Slot(1)]))
         );
+    }
+}
+
+/// Pool-backed hold-last predictor for opaque fields (no-alloc).
+#[derive(Debug)]
+pub struct OpaqueHoldLastPool<'a> {
+    state: crate::opaque::OpaquePoolState<'a>,
+}
+
+impl<'a> OpaqueHoldLastPool<'a> {
+    pub fn new(words: &'a mut [u64], bytes: &'a mut [u8]) -> Self {
+        Self { state: crate::opaque::OpaquePoolState::new(words, bytes) }
+    }
+
+    pub fn reset(&mut self) {
+        self.state.reset();
+    }
+
+    pub fn predict_ref(&self) -> Option<crate::opaque::OpaqueRef<'_>> {
+        self.state.as_ref()
+    }
+
+    pub fn matches_ref(&self, value: crate::opaque::OpaqueRef<'_>) -> bool {
+        self.state.matches(value)
+    }
+
+    pub fn update_ref(&mut self, value: crate::opaque::OpaqueRef<'_>) -> Result<(), ()> {
+        self.state.set(value)
+    }
+
+    pub fn state_hash(&self) -> u64 {
+        self.state.hash()
     }
 }
