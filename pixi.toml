@@ -4,6 +4,8 @@ platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
 
 [dependencies]
 python = ">=3.11,<4.0"
+maturin = ">=1.16.0,<2"
+pip = ">=26.2.2,<27"
 
 [tasks.fmt]
 cmd = "cargo fmt --all -- --check"
@@ -76,8 +78,21 @@ description = "Verify the checked-in C header is current"
 cmd = "cargo test -p predsync-c-abi-tests"
 description = "Replay golden vectors through the C ABI"
 
+[tasks.python-build]
+cmd = "maturin develop -m crates/py/Cargo.toml"
+description = "Build and install the abi3 Python extension in the pixi environment"
+
+[tasks.python-tests]
+depends-on = ["python-build"]
+cmd = "python -m unittest discover -s tests/py -p 'test_*.py' -v"
+description = "Replay golden vectors and round-trip tests through the Python bindings"
+
+[tasks.python-wheel]
+cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
+description = "Build the manylinux-compatible abi3 wheel"
+
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "c-header-check", "c-abi", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "c-header-check", "c-abi", "python-tests", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

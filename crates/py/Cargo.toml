@@ -1,0 +1,18 @@
+[package]
+name = "predsync-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "predsync"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+predsync-compiler = { path = "../compiler" }
+predsync-core = { path = "../core" }
+predsync-schema = { path = "../schema" }
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+
+[build-dependencies]
+predsync-compiler = { path = "../compiler" }

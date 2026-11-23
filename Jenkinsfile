@@ -61,7 +61,12 @@ pipeline {
         }
         stage('wheels') {
             steps {
-                echo 'Placeholder: PyPI wheels (M12)'
+                sh 'pixi run python-wheel'
+            }
+        }
+        stage('python-bindings') {
+            steps {
+                sh 'pixi run python-tests'
             }
         }
     }

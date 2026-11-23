@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/compiler",
     "crates/ffi",
+    "crates/py",
     "tests/testkit",
     "tests/c_abi",
     "examples/generated_example",
