@@ -2,7 +2,6 @@
 
 extern crate alloc;
 
-
 pub mod bits;
 pub mod crc;
 pub mod decoder;
@@ -22,9 +21,9 @@ pub mod value;
 pub use decoder::{DecodeError, DecoderConfig};
 #[cfg(feature = "alloc")]
 pub use decoder::{Decoded, Decoder};
-pub use encoder::{EncodeError, EncodeInfo, EncoderConfig, PredictorBuilder, Presence};
 #[cfg(feature = "alloc")]
 pub use encoder::{ConfigError, Encoder, Plan};
+pub use encoder::{EncodeError, EncodeInfo, EncoderConfig, PredictorBuilder, Presence};
 pub use predsync_schema::PredictorKind;
 #[cfg(feature = "alloc")]
 pub use registry::PredictorRegistry;

@@ -96,13 +96,10 @@ impl OpaqueHoldLast {
 
     pub fn reset(&mut self) {
         #[cfg(feature = "alloc")]
-        {
-            self.value = None;
-        }
+        { self.value = None; }
         self.kind = None;
-        self.word_off = 0;
-        self.byte_off = 0;
         self.len = 0;
+        // word_off/byte_off are fixed slot configuration
     }
 
     #[cfg(feature = "alloc")]
@@ -194,6 +191,25 @@ impl OpaqueHoldLast {
         match self.as_ref(words, bytes) {
             Some(r) => hash_opaque(r),
             None => self.state_hash(),
+        }
+    }
+
+    #[cfg(feature = "alloc")]
+    pub fn predict_value(&self, words: &[u64], bytes: &[u8]) -> Option<Value> {
+        let r = self.as_ref(words, bytes)?;
+        Some(match r.kind {
+            OpaqueKind::Scalar => Value::Scalar(crate::Slot(r.words.first().copied().unwrap_or(0))),
+            OpaqueKind::Str => Value::Str(alloc::string::String::from_utf8_lossy(r.bytes).into_owned()),
+            OpaqueKind::List => Value::List(r.words.iter().map(|&w| crate::Slot(w)).collect()),
+        })
+    }
+
+    #[cfg(feature = "alloc")]
+    pub fn update_value(&mut self, value: &Value, words: &mut [u64], bytes: &mut [u8]) {
+        match value {
+            Value::Scalar(s) => { let w=[s.0]; let _ = self.update_ref(OpaqueRef { kind: OpaqueKind::Scalar, words: &w, bytes: &[] }, words, bytes); }
+            Value::Str(s) => { let _ = self.update_ref(OpaqueRef { kind: OpaqueKind::Str, words: &[], bytes: s.as_bytes() }, words, bytes); }
+            Value::List(items) => { let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect(); let _ = self.update_ref(OpaqueRef { kind: OpaqueKind::List, words: &ws, bytes: &[] }, words, bytes); }
         }
     }
 }
