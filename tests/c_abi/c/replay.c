@@ -193,8 +193,9 @@ static int check_generated_helpers(void)
     message.field_samples_len = 3;
 
     PredsyncValue values[4];
+    uint64_t scratch[16];
     size_t count = 0;
-    PredsyncStatus status = demo_telemetry_pack(&message, values, 4, &count);
+    PredsyncStatus status = demo_telemetry_pack(&message, values, 4, &count, scratch, 16);
     CHECK(status == CSTATUS_OK, "generated pack failed");
     CHECK(count == 4, "generated pack wrote the wrong number of values");
     if (status != CSTATUS_OK || count != 4) {

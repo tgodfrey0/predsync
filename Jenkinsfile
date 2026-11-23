@@ -21,6 +21,16 @@ pipeline {
                 sh 'pixi run tests'
             }
         }
+        stage('c-header') {
+            steps {
+                sh 'pixi run c-header-check'
+            }
+        }
+        stage('c-abi') {
+            steps {
+                sh 'pixi run c-abi'
+            }
+        }
         stage('embedded-build') {
             steps {
                 sh 'pixi run embedded-build'

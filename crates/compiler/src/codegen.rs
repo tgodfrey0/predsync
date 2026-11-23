@@ -9,6 +9,8 @@ use std::{
 
 use predsync_schema::{EnumDef, FieldType, MessageSchema, ScalarType, SchemaSet};
 
+pub use crate::c_codegen::{GeneratedC, generate_c};
+
 /// A schema construct that cannot be represented in generated Rust.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodegenError {
@@ -303,11 +305,11 @@ fn slot_to_scalar(scalar: &ScalarType, slot: &str) -> Result<String, CodegenErro
     })
 }
 
-fn constant(name: &str) -> String {
+pub(crate) fn constant(name: &str) -> String {
     name.to_ascii_uppercase()
 }
 
-fn snake(name: &str) -> String {
+pub(crate) fn snake(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for (index, character) in name.chars().enumerate() {
         if character.is_ascii_uppercase() {
@@ -322,7 +324,7 @@ fn snake(name: &str) -> String {
     out
 }
 
-fn pascal(name: &str) -> String {
+pub(crate) fn pascal(name: &str) -> String {
     name.split('_')
         .filter(|part| !part.is_empty())
         .map(|part| {

@@ -62,8 +62,22 @@ cmd = "cargo test -p predsync-testkit --test differential generated_traces_match
 env = { PREDSYNC_TRACES = "full" }
 description = "Run and hash-check all 10,000 deterministic differential traces"
 
+[tasks.c-header]
+cmd = "cargo build -p predsync-ffi"
+env = { PREDSYNC_WRITE_HEADER = "1" }
+description = "Regenerate the checked-in C header from the FFI crate"
+
+[tasks.c-header-check]
+depends-on = ["c-header"]
+cmd = "git diff --exit-code -- crates/ffi/include/predsync.h"
+description = "Verify the checked-in C header is current"
+
+[tasks.c-abi]
+cmd = "cargo test -p predsync-c-abi-tests"
+description = "Replay golden vectors through the C ABI"
+
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "c-header-check", "c-abi", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

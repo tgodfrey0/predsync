@@ -154,7 +154,9 @@ fn hex_bytes(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     assert_eq!(bytes.len() % 2, 0, "odd hex string {text}");
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).unwrap();
             u8::from_str_radix(pair, 16).unwrap()
@@ -193,10 +195,10 @@ fn scalar_bits(scalar: &ScalarType, value: &Json) -> Result<u64, String> {
         ScalarType::U16 => Slot::from_u16(value.as_u64()? as u16).0,
         ScalarType::U32 => Slot::from_u32(value.as_u64()? as u32).0,
         ScalarType::U64 => Slot::from_u64(value.as_u64()?).0,
-        ScalarType::I8 => Slot::from_i8(value.as_u64()? as i8).0,
-        ScalarType::I16 => Slot::from_i16(value.as_u64()? as i16).0,
-        ScalarType::I32 => Slot::from_i32(value.as_u64()? as i32).0,
-        ScalarType::I64 => Slot::from_i64(value.as_u64()? as i64).0,
+        ScalarType::I8 => Slot::from_i8(value.as_f64()? as i8).0,
+        ScalarType::I16 => Slot::from_i16(value.as_f64()? as i16).0,
+        ScalarType::I32 => Slot::from_i32(value.as_f64()? as i32).0,
+        ScalarType::I64 => Slot::from_i64(value.as_f64()? as i64).0,
         ScalarType::F32 => Slot::from_f32(value.as_f64()? as f32).0,
         ScalarType::F64 => Slot::from_f64(value.as_f64()?).0,
         ScalarType::Enum(_) => unreachable!(),
@@ -401,27 +403,31 @@ fn load_vector(path: &Path) -> Vector {
     }
 }
 
-fn emit_literal(out: &mut String, literal: &Literal, prefix: &str) {
+fn emit_literal(source: &mut String, literal: &Literal, prefix: &str) -> String {
     let declaration = match literal {
         Literal::Scalar { .. } => String::new(),
         Literal::Str { text } => {
             let name = format!("{prefix}_text");
-            out.push_str(&format!(
+            source.push_str(&format!(
                 "static const char {name}[] = {};\n",
                 c_string(text)
             ));
             name
         }
         Literal::List { bits, .. } => {
-            let name = format!("{prefix}_items");
-            out.push_str(&format!(
-                "static const uint64_t {name}[] = {{{}}};\n",
-                bits.iter()
-                    .map(|bit| format!("{bit}ULL"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-            name
+            if bits.is_empty() {
+                "NULL".to_owned()
+            } else {
+                let name = format!("{prefix}_items");
+                source.push_str(&format!(
+                    "static const uint64_t {name}[] = {{{}}};\n",
+                    bits.iter()
+                        .map(|bit| format!("{bit}ULL"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                name
+            }
         }
     };
     let (kind, element, scalar, text, items, len) = match literal {
@@ -450,9 +456,18 @@ fn emit_literal(out: &mut String, literal: &Literal, prefix: &str) {
             bits.len(),
         ),
     };
-    out.push_str(&format!(
-        "{{ {kind}u, {element}u, {scalar}, {text}, {items}, {len}ULL }}"
+    format!("{{ {kind}u, {element}u, {scalar}, {text}, {items}, {len}ULL }}")
+}
+
+fn emit_array(source: &mut String, name: &str, ty: &str, items: &[String]) -> String {
+    if items.is_empty() {
+        return "NULL".to_owned();
+    }
+    source.push_str(&format!(
+        "static const {ty} {name}[] = {{{}}};\n",
+        items.join(", ")
     ));
+    name.to_owned()
 }
 
 fn generate_sources(vectors: &[Vector]) -> (String, String) {
@@ -465,56 +480,65 @@ fn generate_sources(vectors: &[Vector]) -> (String, String) {
             let prefix = format!("v{vector_index}_s{step_index}");
             let mut values = Vec::new();
             for (index, literal) in step.values.iter().enumerate() {
-                let mut emitted = String::new();
-                emit_literal(&mut emitted, literal, &format!("{prefix}_v{index}"));
-                values.push(emitted);
+                values.push(emit_literal(
+                    &mut source,
+                    literal,
+                    &format!("{prefix}_v{index}"),
+                ));
             }
-            let value_array_name = format!("{prefix}_values");
-            source.push_str(&format!(
-                "static const CLiteral {value_array_name}[] = {{{}}};\n",
-                values.join(", ")
-            ));
+            let value_array_name = emit_array(
+                &mut source,
+                &format!("{prefix}_values"),
+                "CLiteral",
+                &values,
+            );
 
             let mut fields = Vec::new();
             for (index, literal) in step.field_values.iter().enumerate() {
-                let mut emitted = String::new();
-                emit_literal(&mut emitted, literal, &format!("{prefix}_f{index}"));
-                fields.push(emitted);
+                fields.push(emit_literal(
+                    &mut source,
+                    literal,
+                    &format!("{prefix}_f{index}"),
+                ));
             }
-            let field_array_name = format!("{prefix}_fields");
-            source.push_str(&format!(
-                "static const CLiteral {field_array_name}[] = {{{}}};\n",
-                fields.join(", ")
-            ));
+            let field_array_name = emit_array(
+                &mut source,
+                &format!("{prefix}_fields"),
+                "CLiteral",
+                &fields,
+            );
 
-            let validity_array_name = format!("{prefix}_validities");
-            source.push_str(&format!(
-                "static const uint32_t {validity_array_name}[] = {{{}}};\n",
-                step.field_validities
+            let validity_array_name = emit_array(
+                &mut source,
+                &format!("{prefix}_validities"),
+                "uint32_t",
+                &step
+                    .field_validities
                     .iter()
                     .map(|code| format!("{code}u"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+                    .collect::<Vec<_>>(),
+            );
 
-            let frame_name = format!("{prefix}_frame");
-            source.push_str(&format!(
-                "static const uint8_t {frame_name}[] = {{{}}};\n",
-                step.frame
+            let frame_name = emit_array(
+                &mut source,
+                &format!("{prefix}_frame"),
+                "uint8_t",
+                &step
+                    .frame
                     .iter()
                     .map(|byte| format!("0x{byte:02x}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-            let expect_frame_name = format!("{prefix}_expect");
-            source.push_str(&format!(
-                "static const uint8_t {expect_frame_name}[] = {{{}}};\n",
-                step.expect_frame
+                    .collect::<Vec<_>>(),
+            );
+            let expect_frame_name = emit_array(
+                &mut source,
+                &format!("{prefix}_expect"),
+                "uint8_t",
+                &step
+                    .expect_frame
                     .iter()
                     .map(|byte| format!("0x{byte:02x}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+                    .collect::<Vec<_>>(),
+            );
 
             let [n_reset, n_included, n_predicted, n_refresh] = step.counts.unwrap_or([0; 4]);
             let has_counts = u32::from(step.counts.is_some());
@@ -598,22 +622,34 @@ fn main() {
 
     let c_source = manifest.join("c/replay.c");
     let include_dir = manifest.join("../../crates/ffi/include");
-    let object = out_dir.join("replay.o");
     let archive = out_dir.join("libc_abi.a");
-    let status = Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-c"])
-        .arg(&c_source)
-        .args(["-o", &object.to_string_lossy()])
-        .arg(format!("-I{}", include_dir.display()))
-        .arg(format!("-I{}", out_dir.display()))
-        .status()
-        .expect("a C compiler is required for the M11 C ABI tests");
-    assert!(status.success(), "C replay compilation failed");
-
+    let objects = [
+        (c_source.clone(), "replay.o"),
+        (out_dir.join("vectors.c"), "vectors.o"),
+    ]
+    .map(|(source, name)| {
+        let object = out_dir.join(name);
+        let status = Command::new("cc")
+            .args([
+                "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fPIC", "-c",
+            ])
+            .arg(&source)
+            .args(["-o", &object.to_string_lossy()])
+            .arg(format!("-I{}", include_dir.display()))
+            .arg(format!("-I{}", out_dir.display()))
+            .status()
+            .expect("a C compiler is required for the M11 C ABI tests");
+        assert!(
+            status.success(),
+            "C compilation failed for {}",
+            source.display()
+        );
+        object
+    });
     let status = Command::new("ar")
         .arg("rcs")
         .arg(&archive)
-        .arg(&object)
+        .args(&objects)
         .status()
         .expect("ar is required for the M11 C ABI tests");
     assert!(status.success(), "C replay archiving failed");

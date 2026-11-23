@@ -8,6 +8,7 @@ license.workspace = true
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+predsync-compiler = { path = "../compiler" }
 predsync-core = { path = "../core" }
 predsync-schema = { path = "../schema" }
 
