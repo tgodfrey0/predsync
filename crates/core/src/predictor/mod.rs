@@ -103,9 +103,6 @@ pub fn check_predictor(predictor: &mut dyn Predictor, trace: &str) -> Result<(),
                     "prediction not finite at t={t}"
                 )));
             }
-        }
-        if let Some(v) = p1 {
-            // traces carry expected; if present in query parse, compare bit-identically
             if v.to_bits() != expected.to_bits() {
                 return Err(ConformanceError(alloc::format!(
                     "prediction mismatch at t={t}: got {v:?}, expected {expected:?}"
