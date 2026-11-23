@@ -65,17 +65,100 @@ impl MessageInfo {
     }
 }
 
+#[pyclass(name = "Registry", unsendable)]
+struct PyRegistry {
+    inner: predsync_core::PredictorRegistry,
+}
+
+#[pymethods]
+impl PyRegistry {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: predsync_core::PredictorRegistry::new(),
+        }
+    }
+
+    fn register_model(
+        &mut self,
+        py: Python<'_>,
+        name: String,
+        callable: Py<PyAny>,
+    ) -> PyResult<()> {
+        let cb = std::sync::Arc::new(callable);
+        self.inner.register_model(name, move |_spec, _field| {
+            Box::new(PyPredictor {
+                cb: cb.clone(),
+                state: 0,
+                last: None,
+            })
+        });
+        let _ = py;
+        Ok(())
+    }
+}
+
+struct PyPredictor {
+    cb: std::sync::Arc<Py<PyAny>>,
+    state: u64,
+    last: Option<f64>,
+}
+
+impl std::fmt::Debug for PyPredictor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PyPredictor")
+    }
+}
+
+impl predsync_core::predictor::Predictor for PyPredictor {
+    fn reset(&mut self) {
+        self.last = None;
+        self.state = 0;
+        Python::attach(|py| {
+            let _ = self.cb.call_method1(py, "reset", ());
+        });
+    }
+    fn update(&mut self, t: u64, x: f64) -> Result<(), predsync_core::predictor::PredictorError> {
+        self.last = Some(x);
+        self.state = self.state.wrapping_add(x.to_bits() ^ t);
+        Python::attach(|py| {
+            let _ = self.cb.call_method1(py, "update", (t, x));
+        });
+        Ok(())
+    }
+    fn predict(&self, t: u64) -> Option<f64> {
+        Python::attach(|py| {
+            if let Ok(v) = self.cb.call_method1(py, "predict", (t,)) {
+                v.extract::<Option<f64>>(py).ok().flatten().or(self.last)
+            } else {
+                self.last
+            }
+        })
+    }
+    fn state_hash(&self) -> u64 {
+        Python::attach(|py| {
+            if let Ok(v) = self.cb.call_method0(py, "state_hash") {
+                v.extract::<u64>(py).ok().unwrap_or(self.state)
+            } else {
+                self.state
+            }
+        })
+    }
+}
+
 #[pyclass(name = "Encoder", unsendable)]
 struct PyEncoder {
     schema_yaml: String,
     info: MessageInfo,
     encoder: Encoder,
+    registry: Option<PyRegistry>,
 }
 
 #[pyclass(name = "Decoder", unsendable)]
 struct PyDecoder {
     info: MessageInfo,
     decoder: Decoder,
+    registry: Option<PyRegistry>,
 }
 
 #[pyclass(name = "DecodedFrame")]
@@ -129,6 +212,7 @@ impl PyEncoder {
             schema_yaml,
             info,
             encoder,
+            registry: None,
         })
     }
 
@@ -193,7 +277,11 @@ impl PyDecoder {
         let info = MessageInfo::from_set(&set, message)?;
         let decoder = Decoder::new(&set, DecoderConfig { resync_n })
             .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
-        Ok(Self { info, decoder })
+        Ok(Self {
+            info,
+            decoder,
+            registry: None,
+        })
     }
 
     fn feed(&mut self, py: Python<'_>, frame: &[u8]) -> PyResult<PyDecodedFrame> {
@@ -428,14 +516,86 @@ fn install_generated(py: Python<'_>, package_name: &str) -> PyResult<()> {
     Ok(())
 }
 
+#[pyfunction]
+#[pyo3(signature = (schema_yaml, *, message=0, tick_ns=1_000_000, max_resets_per_frame=None, registry=None))]
+fn encoder_with_registry(
+    schema_yaml: String,
+    message: usize,
+    tick_ns: u64,
+    max_resets_per_frame: Option<u8>,
+    registry: Option<&PyRegistry>,
+) -> PyResult<PyEncoder> {
+    let set = parse_schema(&schema_yaml)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?
+        .set;
+    let info = MessageInfo::from_set(&set, message)?;
+    let encoder = if let Some(reg) = registry {
+        Encoder::with_registry(
+            &set,
+            message,
+            EncoderConfig {
+                tick_ns,
+                max_resets_per_frame,
+            },
+            &reg.inner,
+        )
+        .map_err(|e| PyValueError::new_err(format!("{e:?}")))?
+    } else {
+        Encoder::new(
+            &set,
+            message,
+            EncoderConfig {
+                tick_ns,
+                max_resets_per_frame,
+            },
+        )
+        .map_err(|e| PyValueError::new_err(format!("{e:?}")))?
+    };
+    Ok(PyEncoder {
+        schema_yaml,
+        info,
+        encoder,
+        registry: None,
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (schema_yaml, *, message=0, resync_n=3, registry=None))]
+fn decoder_with_registry(
+    schema_yaml: String,
+    message: usize,
+    resync_n: u8,
+    registry: Option<&PyRegistry>,
+) -> PyResult<PyDecoder> {
+    let set = parse_schema(&schema_yaml)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?
+        .set;
+    let info = MessageInfo::from_set(&set, message)?;
+    let decoder = if let Some(reg) = registry {
+        Decoder::with_registry(&set, DecoderConfig { resync_n }, &reg.inner)
+            .map_err(|e| PyValueError::new_err(format!("{e:?}")))?
+    } else {
+        Decoder::new(&set, DecoderConfig { resync_n })
+            .map_err(|e| PyValueError::new_err(format!("{e:?}")))?
+    };
+    Ok(PyDecoder {
+        info,
+        decoder,
+        registry: None,
+    })
+}
+
 #[pymodule]
 fn predsync(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEncoder>()?;
     m.add_class::<PyDecoder>()?;
     m.add_class::<PyDecodedFrame>()?;
+    m.add_class::<PyRegistry>()?;
     m.add("EncodeError", m.py().get_type::<EncodeError>())?;
     m.add("DecodeError", m.py().get_type::<DecodeError>())?;
     m.add_function(wrap_pyfunction!(message_ids, m)?)?;
     m.add_function(wrap_pyfunction!(install_generated, m)?)?;
+    m.add_function(wrap_pyfunction!(encoder_with_registry, m)?)?;
+    m.add_function(wrap_pyfunction!(decoder_with_registry, m)?)?;
     Ok(())
 }
