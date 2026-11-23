@@ -1,0 +1,16 @@
+[package]
+name = "predsync-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+predsync-core = { path = "../core" }
+predsync-schema = { path = "../schema" }
+
+[build-dependencies]
+cbindgen = "0.29"
+predsync-compiler = { path = "../compiler" }

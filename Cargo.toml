@@ -3,7 +3,9 @@ members = [
     "crates/schema",
     "crates/core",
     "crates/compiler",
+    "crates/ffi",
     "tests/testkit",
+    "tests/c_abi",
     "examples/generated_example",
 ]
 resolver = "2"

@@ -1,0 +1,13 @@
+[package]
+name = "predsync-c-abi-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+predsync-ffi = { path = "../../crates/ffi" }
+
+[build-dependencies]
+predsync-compiler = { path = "../../crates/compiler" }
+predsync-core = { path = "../../crates/core" }
+predsync-testkit = { path = "../testkit" }

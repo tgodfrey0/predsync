@@ -38,8 +38,9 @@ pub struct TraceManifest {
     pub hash: String,
 }
 
+/// Minimal JSON value used by the committed golden vectors.
 #[derive(Debug, Clone, PartialEq)]
-enum Json {
+pub enum Json {
     Null,
     Bool(bool),
     Num(f64),
@@ -49,7 +50,8 @@ enum Json {
 }
 
 impl Json {
-    fn get(&self, key: &str) -> Result<&Json, String> {
+    /// Look up a required object key.
+    pub fn get(&self, key: &str) -> Result<&Json, String> {
         match self {
             Json::Obj(map) => map
                 .get(key)
@@ -58,42 +60,48 @@ impl Json {
         }
     }
 
-    fn optional(&self, key: &str) -> Result<Option<&Json>, String> {
+    /// Look up an optional object key.
+    pub fn optional(&self, key: &str) -> Result<Option<&Json>, String> {
         match self {
             Json::Obj(map) => Ok(map.get(key)),
             _ => Err("expected JSON object".into()),
         }
     }
 
-    fn as_str(&self) -> Result<&str, String> {
+    /// Borrow a JSON string.
+    pub fn as_str(&self) -> Result<&str, String> {
         match self {
             Json::Str(text) => Ok(text),
             _ => Err("expected JSON string".into()),
         }
     }
 
-    fn as_bool(&self) -> Result<bool, String> {
+    /// Borrow a JSON boolean.
+    pub fn as_bool(&self) -> Result<bool, String> {
         match self {
             Json::Bool(value) => Ok(*value),
             _ => Err("expected JSON bool".into()),
         }
     }
 
-    fn as_u64(&self) -> Result<u64, String> {
+    /// Borrow a JSON number as an unsigned integer.
+    pub fn as_u64(&self) -> Result<u64, String> {
         match self {
             Json::Num(value) => Ok(*value as u64),
             _ => Err("expected JSON number".into()),
         }
     }
 
-    fn as_f64(&self) -> Result<f64, String> {
+    /// Borrow a JSON number.
+    pub fn as_f64(&self) -> Result<f64, String> {
         match self {
             Json::Num(value) => Ok(*value),
             _ => Err("expected JSON number".into()),
         }
     }
 
-    fn as_array(&self) -> Result<&[Json], String> {
+    /// Borrow a JSON array.
+    pub fn as_array(&self) -> Result<&[Json], String> {
         match self {
             Json::Arr(items) => Ok(items),
             _ => Err("expected JSON array".into()),
@@ -282,7 +290,8 @@ impl<'a> JsonParser<'a> {
     }
 }
 
-fn json(text: &str) -> Result<Json, String> {
+/// Parse one JSON document.
+pub fn json(text: &str) -> Result<Json, String> {
     JsonParser::new(text).parse()
 }
 
