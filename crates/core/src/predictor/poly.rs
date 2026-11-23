@@ -5,6 +5,7 @@ use crate::hash::state_hash;
 use alloc::vec::Vec;
 
 /// A least-squares polynomial predictor of degree `D` over a sliding time window.
+#[derive(Debug)]
 pub struct PolyPredictor<const D: usize> {
     window: usize,
     samples: Vec<(u64, f64)>,

@@ -82,17 +82,16 @@ impl Builder {
                 })?;
                 for message in &parsed.set.messages {
                     for field in &message.fields {
-                        if let Some(spec) = &field.predictor {
-                            if let predsync_schema::PredictorKind::Custom(name) = &spec.kind {
-                                if !self.custom_predictors.contains_key(name) {
-                                    return Err(BuildError::Parse {
-                                        path: file.clone(),
-                                        error: predsync_schema::SchemaError::UnknownPredictorKind(
-                                            name.clone(),
-                                        ),
-                                    });
-                                }
-                            }
+                        if let Some(spec) = &field.predictor
+                            && let predsync_schema::PredictorKind::Custom(name) = &spec.kind
+                            && !self.custom_predictors.contains_key(name)
+                        {
+                            return Err(BuildError::Parse {
+                                path: file.clone(),
+                                error: predsync_schema::SchemaError::UnknownPredictorKind(
+                                    name.clone(),
+                                ),
+                            });
                         }
                     }
                 }

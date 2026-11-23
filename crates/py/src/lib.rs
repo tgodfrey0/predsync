@@ -65,14 +65,14 @@ impl MessageInfo {
     }
 }
 
-#[pyclass(name = "Encoder")]
+#[pyclass(name = "Encoder", unsendable)]
 struct PyEncoder {
     schema_yaml: String,
     info: MessageInfo,
     encoder: Encoder,
 }
 
-#[pyclass(name = "Decoder")]
+#[pyclass(name = "Decoder", unsendable)]
 struct PyDecoder {
     info: MessageInfo,
     decoder: Decoder,

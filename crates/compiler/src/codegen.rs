@@ -245,7 +245,7 @@ fn generate_predictor_set(
     );
     let _ = writeln!(
         out,
-        "    fn build(spec: &predsync_schema::FieldSchema, field: &predsync_core::encoder::FieldInfo) -> Result<Self, predsync_core::ConfigError> {{"
+        "    fn build(spec: &predsync_core::FieldSchema, field: &predsync_core::encoder::FieldInfo) -> Result<Self, predsync_core::ConfigError> {{"
     );
     let _ = writeln!(out, "        let _ = field;");
     let _ = writeln!(
@@ -263,21 +263,21 @@ fn generate_predictor_set(
             predsync_schema::PredictorKind::Linear => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_schema::PredictorKind::Linear) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::LinearPredictor::new(window))),",
+                    "            Some(predsync_core::PredictorKind::Linear) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::LinearPredictor::new(window))),",
                     f.name
                 );
             }
             predsync_schema::PredictorKind::Quadratic => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_schema::PredictorKind::Quadratic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::QuadraticPredictor::new(window))),",
+                    "            Some(predsync_core::PredictorKind::Quadratic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::QuadraticPredictor::new(window))),",
                     f.name
                 );
             }
             predsync_schema::PredictorKind::Cubic => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_schema::PredictorKind::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
+                    "            Some(predsync_core::PredictorKind::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
                     f.name
                 );
             }
@@ -289,7 +289,7 @@ fn generate_predictor_set(
                 };
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_schema::PredictorKind::HoldLast) if spec.name == {:?} => Ok(Self::{vname}({ctor})),",
+                    "            Some(predsync_core::PredictorKind::HoldLast) if spec.name == {:?} => Ok(Self::{vname}({ctor})),",
                     f.name
                 );
             }
@@ -300,7 +300,7 @@ fn generate_predictor_set(
                     .unwrap_or_else(|| "predsync_core::predictor::HoldLastPredictor".to_string());
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_schema::PredictorKind::Custom(n)) if n == {:?} && spec.name == {:?} => Ok(Self::{vname}(<{path} as Default>::default())),",
+                    "            Some(predsync_core::PredictorKind::Custom(n)) if n == {:?} && spec.name == {:?} => Ok(Self::{vname}(<{path} as Default>::default())),",
                     name, f.name
                 );
             }

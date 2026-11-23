@@ -6,6 +6,7 @@ use crate::hash::{FNV1A64_OFFSET, fnv1a64_update, state_hash};
 use alloc::vec::Vec;
 
 /// Hold-last predictor for numeric fields.
+#[derive(Debug)]
 pub struct HoldLastPredictor {
     window: usize,
     samples: Vec<(u64, f64)>,
@@ -70,6 +71,7 @@ impl Predictor for HoldLastPredictor {
 }
 
 /// Hold-last predictor for bool, enum, string and list fields.
+#[derive(Debug)]
 pub struct OpaqueHoldLast {
     value: Option<Value>,
 }
@@ -120,6 +122,24 @@ impl OpaqueHoldLast {
             Some(value) => opaque_hash(value),
             None => fnv1a64_update(FNV1A64_OFFSET, &[0]),
         }
+    }
+}
+
+impl Predictor for OpaqueHoldLast {
+    fn reset(&mut self) {
+        OpaqueHoldLast::reset(self);
+    }
+
+    fn update(&mut self, _t: u64, _x: f64) -> Result<(), PredictorError> {
+        Ok(())
+    }
+
+    fn predict(&self, _t: u64) -> Option<f64> {
+        None
+    }
+
+    fn state_hash(&self) -> u64 {
+        OpaqueHoldLast::state_hash(self)
     }
 }
 
