@@ -276,7 +276,7 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::hash::state_hash;
-    use alloc::{format, string::String, vec::Vec};
+    use alloc::{string::String, vec::Vec};
 
     fn field_value<'a>(text: &'a str, key: &str) -> &'a str {
         let pattern = std::format!("\"{key}\"");

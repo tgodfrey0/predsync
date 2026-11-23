@@ -199,6 +199,7 @@ impl<'a> OpaquePoolState<'a> {
         self.as_ref().is_some_and(|r| eq_opaque(r, value))
     }
 
+    #[allow(clippy::result_unit_err)]
     pub fn set(&mut self, value: OpaqueRef<'_>) -> Result<(), ()> {
         match value.kind {
             OpaqueKind::Scalar => {

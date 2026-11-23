@@ -2,7 +2,6 @@
 
 use predsync_compiler::parse_schema;
 use predsync_core::encoder::{FieldKind, make_field_info};
-use predsync_schema::ScalarType as SchemaScalar;
 
 fn schema() -> predsync_schema::SchemaSet {
     let yaml = r#"

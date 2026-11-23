@@ -1,7 +1,8 @@
 //! Two-phase encoder: `plan` is pure and `commit` writes one frame.
 
 #[cfg(feature = "alloc")]
-use alloc::{boxed::Box, string::String, vec, vec::Vec};
+#[cfg(feature = "alloc")]
+use alloc::{string::String, vec::Vec};
 use predsync_schema::{
     FieldSchema, FieldType, MessageSchema, ScalarType as SchemaScalar, SchemaSet,
 };
@@ -84,22 +85,10 @@ pub enum EncodeError {
 /// Borrowed plan buffer for no-alloc encoding.
 pub struct PlanBuf<'p, 'v> {
     pub presence: &'p mut [Presence],
-    pub finals: &'p mut [Option<FinalValue<'v>>],
+    pub(crate) finals: &'p mut [Option<FinalValue<'v>>],
     pub len: usize,
     pub t: u64,
     pub generation: u64,
-}
-
-impl<'p, 'v> PlanBuf<'p, 'v> {
-    pub fn new(presence: &'p mut [Presence], finals: &'p mut [Option<FinalValue<'v>>]) -> Self {
-        Self {
-            presence,
-            finals,
-            len: 0,
-            t: 0,
-            generation: 0,
-        }
-    }
 }
 
 /// A pure encoding decision; feed it to `Encoder::commit` to write a frame.
@@ -199,9 +188,7 @@ impl<'a> FinalValue<'a> {
             (Self::Bool(flag), _) => Value::Scalar(Slot::from_bool(*flag)),
             (Self::Enum(index), _) => Value::Scalar(Slot::from_u64(*index)),
             (Self::Str(text), _) => Value::Str(String::from(*text)),
-            (Self::List(items), FieldType::List(element)) => {
-                Value::List(items.iter().map(|item| (*item)).collect())
-            }
+            (Self::List(items), FieldType::List(_element)) => Value::List(items.to_vec()),
             (Self::Numeric(_), FieldType::Scalar(scalar)) => Value::Scalar(self.as_slot(scalar)),
             _ => Value::Scalar(Slot(0)),
         }
@@ -355,8 +342,6 @@ struct PredictorSlot<P> {
     since_reset: u64,
 }
 
-/// Builds a predictor instance from schema/field info.
-
 /// Build-time context for predictor construction.
 #[derive(Clone, Copy, Default)]
 pub struct BuildCtx<'a> {
@@ -399,11 +384,13 @@ pub trait PredictorBuilder: crate::predictor::Predictor + Sized {
         _value: crate::opaque::OpaqueRef<'_>,
         _words: &mut [u64],
         _bytes: &mut [u8],
-    ) -> Result<(), ()> {
-        Ok(())
+    ) -> bool {
+        true
     }
     #[cfg(feature = "alloc")]
-    fn predict_opaque_value(&self, _words: &[u64], _bytes: &[u8]) -> Option<Value> { None }
+    fn predict_opaque_value(&self, _words: &[u64], _bytes: &[u8]) -> Option<Value> {
+        None
+    }
 }
 
 impl PredictorBuilder for PredictorState {
@@ -474,15 +461,18 @@ impl PredictorBuilder for PredictorState {
         value: crate::opaque::OpaqueRef<'_>,
         words: &mut [u64],
         bytes: &mut [u8],
-    ) -> Result<(), ()> {
+    ) -> bool {
         match self {
             PredictorState::Opaque(op) => op.update_ref(value, words, bytes),
-            _ => Ok(()),
+            _ => true,
         }
     }
     #[cfg(feature = "alloc")]
     fn predict_opaque_value(&self, words: &[u64], bytes: &[u8]) -> Option<Value> {
-        match self { PredictorState::Opaque(op) => op.predict_value(words, bytes), _ => self.predict_opaque().cloned() }
+        match self {
+            PredictorState::Opaque(op) => op.predict_value(words, bytes),
+            _ => self.predict_opaque().cloned(),
+        }
     }
 }
 
@@ -525,71 +515,6 @@ impl Encoder<'_> {
         registry: &crate::registry::PredictorRegistry,
     ) -> Result<Self, ConfigError> {
         Self::with_predictors_and_registry(set, message_index, cfg, Some(registry))
-    }
-}
-
-fn opaque_matches_slot<PB: PredictorBuilder>(
-    slot: &PredictorSlot<PB>,
-    _field: &FieldInfo,
-    value: &FinalValue<'_>,
-    words: &[u64],
-    bytes: &[u8],
-) -> bool {
-    match value {
-        FinalValue::Str(s) => slot.state.matches_opaque_ref(
-            crate::opaque::OpaqueRef {
-                kind: crate::opaque::OpaqueKind::Str,
-                words: &[],
-                bytes: s.as_bytes(),
-            },
-            words,
-            bytes,
-        ),
-        FinalValue::Bool(b) => {
-            let w = [u64::from(*b)];
-            slot.state.matches_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                words,
-                bytes,
-            )
-        }
-        FinalValue::Enum(e) => {
-            let w = [*e];
-            slot.state.matches_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                words,
-                bytes,
-            )
-        }
-        FinalValue::List(items) => {
-            #[cfg(feature = "alloc")]
-            {
-                let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect();
-                slot.state.matches_opaque_ref(
-                    crate::opaque::OpaqueRef {
-                        kind: crate::opaque::OpaqueKind::List,
-                        words: &ws,
-                        bytes: &[],
-                    },
-                    words,
-                    bytes,
-                )
-            }
-            #[cfg(not(feature = "alloc"))]
-            {
-                let _ = (slot, items);
-                false
-            }
-        }
-        _ => false,
     }
 }
 
@@ -962,73 +887,8 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
             .map(|slot| slot.state.state_hash())
     }
 
-    fn opaque_matches_slot<PB: PredictorBuilder>(
-        slot: &PredictorSlot<PB>,
-        _field: &FieldInfo,
-        value: &FinalValue<'_>,
-        words: &[u64],
-        bytes: &[u8],
-    ) -> bool {
-        match value {
-            FinalValue::Str(s) => slot.state.matches_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Str,
-                    words: &[],
-                    bytes: s.as_bytes(),
-                },
-                words,
-                bytes,
-            ),
-            FinalValue::Bool(b) => {
-                let w = [u64::from(*b)];
-                slot.state.matches_opaque_ref(
-                    crate::opaque::OpaqueRef {
-                        kind: crate::opaque::OpaqueKind::Scalar,
-                        words: &w,
-                        bytes: &[],
-                    },
-                    words,
-                    bytes,
-                )
-            }
-            FinalValue::Enum(e) => {
-                let w = [*e];
-                slot.state.matches_opaque_ref(
-                    crate::opaque::OpaqueRef {
-                        kind: crate::opaque::OpaqueKind::Scalar,
-                        words: &w,
-                        bytes: &[],
-                    },
-                    words,
-                    bytes,
-                )
-            }
-            FinalValue::List(items) => {
-                // Slot is repr(transparent) u64 in practice? Slot(pub u64); copy into stackless temp for small, or alloc. Use alloc for now if available, else conservative false.
-                #[cfg(feature = "alloc")]
-                {
-                    let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect();
-                    slot.state.matches_opaque_ref(
-                        crate::opaque::OpaqueRef {
-                            kind: crate::opaque::OpaqueKind::List,
-                            words: &ws,
-                            bytes: &[],
-                        },
-                        words,
-                        bytes,
-                    )
-                }
-                #[cfg(not(feature = "alloc"))]
-                {
-                    let _ = (slot, items);
-                    false
-                }
-            }
-            _ => false,
-        }
-    }
     fn prediction_good_static(
-        message: &MessageSchema,
+        _message: &MessageSchema,
         slot: &PredictorSlot<P>,
         field: &FieldInfo,
         final_value: &FinalValue<'_>,
@@ -1037,7 +897,62 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
         opaque_bytes: &[u8],
     ) -> bool {
         if field.kind.is_opaque() {
-            return opaque_matches_slot(slot, field, final_value, opaque_words, opaque_bytes);
+            return match final_value {
+                FinalValue::Str(s) => slot.state.matches_opaque_ref(
+                    crate::opaque::OpaqueRef {
+                        kind: crate::opaque::OpaqueKind::Str,
+                        words: &[],
+                        bytes: s.as_bytes(),
+                    },
+                    opaque_words,
+                    opaque_bytes,
+                ),
+                FinalValue::Bool(b) => {
+                    let w = [u64::from(*b)];
+                    slot.state.matches_opaque_ref(
+                        crate::opaque::OpaqueRef {
+                            kind: crate::opaque::OpaqueKind::Scalar,
+                            words: &w,
+                            bytes: &[],
+                        },
+                        opaque_words,
+                        opaque_bytes,
+                    )
+                }
+                FinalValue::Enum(e) => {
+                    let w = [*e];
+                    slot.state.matches_opaque_ref(
+                        crate::opaque::OpaqueRef {
+                            kind: crate::opaque::OpaqueKind::Scalar,
+                            words: &w,
+                            bytes: &[],
+                        },
+                        opaque_words,
+                        opaque_bytes,
+                    )
+                }
+                FinalValue::List(items) => {
+                    #[cfg(feature = "alloc")]
+                    {
+                        let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect();
+                        slot.state.matches_opaque_ref(
+                            crate::opaque::OpaqueRef {
+                                kind: crate::opaque::OpaqueKind::List,
+                                words: &ws,
+                                bytes: &[],
+                            },
+                            opaque_words,
+                            opaque_bytes,
+                        )
+                    }
+                    #[cfg(not(feature = "alloc"))]
+                    {
+                        let _ = (slot, items, opaque_words, opaque_bytes);
+                        false
+                    }
+                }
+                _ => false,
+            };
         }
         let Some(guess) = slot.state.predict(t) else {
             return false;
@@ -1183,6 +1098,7 @@ fn field_kind(ty: &SchemaScalar) -> FieldKind {
 
 /// Build runtime field descriptors and predictor index tables for a message.
 /// Used by both encoder and decoder so descriptor layout cannot drift.
+#[allow(clippy::type_complexity)]
 pub(crate) fn build_message_descriptors(
     message: &MessageSchema,
 ) -> Result<(Vec<FieldInfo>, Vec<usize>, Vec<Option<usize>>), ConfigError> {
@@ -1217,7 +1133,7 @@ pub fn make_field_info(
     });
     let refresh = refresh_period(message, spec);
     let reset = reset_period(message, spec);
-    let max_len = spec.max_len.map(u16::from);
+    let max_len = spec.max_len;
     match &spec.ty {
         FieldType::Scalar(ty) => {
             let width = value_width(message, spec, ty)?;
@@ -1356,53 +1272,6 @@ fn default_reset_cap(message: &MessageSchema, pred_indices: &[usize], n: usize) 
     (n.div_ceil(minimum).max(1).min(u8::MAX as usize)) as u8
 }
 
-fn normalise_typed<'a>(
-    _message: &MessageSchema,
-    spec: &FieldSchema,
-    _field: &FieldInfo,
-    ty: &SchemaScalar,
-    input: &'a Value,
-    index: usize,
-) -> Result<FinalValue<'a>, EncodeError> {
-    match ty {
-        SchemaScalar::Enum(_name) => {
-            let Value::Scalar(slot) = input else {
-                return Err(EncodeError::InvalidValue(index));
-            };
-            if slot.0 >= u64::from(_field.enum_variants) {
-                return Err(EncodeError::InvalidValue(index));
-            }
-            Ok(FinalValue::Enum(slot.0))
-        }
-        SchemaScalar::Bool => {
-            let Value::Scalar(slot) = input else {
-                return Err(EncodeError::InvalidValue(index));
-            };
-            if slot.0 > 1 {
-                return Err(EncodeError::InvalidValue(index));
-            }
-            Ok(FinalValue::Bool(slot.0 == 1))
-        }
-        numeric => {
-            let slot_ty = slot_scalar(numeric).ok_or(EncodeError::InvalidValue(index))?;
-            let Value::Scalar(slot) = input else {
-                return Err(EncodeError::InvalidValue(index));
-            };
-            let sample = slot.to_f64(slot_ty);
-            if !sample.is_finite() {
-                return Err(EncodeError::NonFinite(index));
-            }
-            let quantisation = quant_spec(numeric, spec);
-            let (value, q, saturated) = truth_value(sample, quantisation.as_ref(), slot_ty);
-            Ok(FinalValue::Numeric(NumericFinal {
-                value,
-                q,
-                saturated,
-            }))
-        }
-    }
-}
-
 fn normalise_typed_list_elem<'a>(
     spec: &FieldSchema,
     elem: ScalarDesc,
@@ -1518,43 +1387,6 @@ fn normalise_typed_ref<'a>(
                 saturated,
             }))
         }
-    }
-}
-
-fn normalise<'a>(
-    message: &MessageSchema,
-    spec: &FieldSchema,
-    _field: &FieldInfo,
-    input: &'a Value,
-    index: usize,
-) -> Result<FinalValue<'a>, EncodeError> {
-    match input {
-        Value::Str(text) => {
-            let limit = usize::from(spec.max_len.unwrap_or(0));
-            if text.len() > limit {
-                return Err(EncodeError::TooLong(index));
-            }
-            if !matches!(spec.ty, FieldType::String) {
-                return Err(EncodeError::InvalidValue(index));
-            }
-            Ok(FinalValue::Str(text.as_str()))
-        }
-        Value::List(items) => {
-            if let FieldType::List(element_ty) = &spec.ty {
-                let limit = usize::from(spec.max_len.unwrap_or(0));
-                if items.len() > limit {
-                    return Err(EncodeError::TooLong(index));
-                }
-                let elem_desc = _field.element.ok_or(EncodeError::InvalidValue(index))?;
-                for item in items {
-                    let _ = normalise_typed_list_elem(spec, elem_desc, element_ty, *item, index)?;
-                }
-                Ok(FinalValue::List(items.as_slice()))
-            } else {
-                Err(EncodeError::InvalidValue(index))
-            }
-        }
-        _ => normalise_ref(message, spec, _field, input.as_ref(), index),
     }
 }
 
@@ -1745,8 +1577,8 @@ pub(crate) fn update_predictor<P: PredictorBuilder>(
 ) -> Result<(), EncodeError> {
     if field.kind.is_opaque() {
         match value {
-            FinalValue::Str(s) => state
-                .update_opaque_ref(
+            FinalValue::Str(s) => {
+                let ok = state.update_opaque_ref(
                     crate::opaque::OpaqueRef {
                         kind: crate::opaque::OpaqueKind::Str,
                         words: &[],
@@ -1754,51 +1586,57 @@ pub(crate) fn update_predictor<P: PredictorBuilder>(
                     },
                     opaque_words,
                     opaque_bytes,
-                )
-                .map_err(|_| EncodeError::InvalidValue(0))?,
+                );
+                if !ok {
+                    return Err(EncodeError::InvalidValue(0));
+                }
+            }
             FinalValue::Bool(b) => {
                 let w = [u64::from(*b)];
-                state
-                    .update_opaque_ref(
-                        crate::opaque::OpaqueRef {
-                            kind: crate::opaque::OpaqueKind::Scalar,
-                            words: &w,
-                            bytes: &[],
-                        },
-                        opaque_words,
-                        opaque_bytes,
-                    )
-                    .map_err(|_| EncodeError::InvalidValue(0))?;
+                let ok = state.update_opaque_ref(
+                    crate::opaque::OpaqueRef {
+                        kind: crate::opaque::OpaqueKind::Scalar,
+                        words: &w,
+                        bytes: &[],
+                    },
+                    opaque_words,
+                    opaque_bytes,
+                );
+                if !ok {
+                    return Err(EncodeError::InvalidValue(0));
+                }
             }
             FinalValue::Enum(e) => {
                 let w = [*e];
-                state
-                    .update_opaque_ref(
-                        crate::opaque::OpaqueRef {
-                            kind: crate::opaque::OpaqueKind::Scalar,
-                            words: &w,
-                            bytes: &[],
-                        },
-                        opaque_words,
-                        opaque_bytes,
-                    )
-                    .map_err(|_| EncodeError::InvalidValue(0))?;
+                let ok = state.update_opaque_ref(
+                    crate::opaque::OpaqueRef {
+                        kind: crate::opaque::OpaqueKind::Scalar,
+                        words: &w,
+                        bytes: &[],
+                    },
+                    opaque_words,
+                    opaque_bytes,
+                );
+                if !ok {
+                    return Err(EncodeError::InvalidValue(0));
+                }
             }
             FinalValue::List(items) => {
                 #[cfg(feature = "alloc")]
                 {
                     let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect();
-                    state
-                        .update_opaque_ref(
-                            crate::opaque::OpaqueRef {
-                                kind: crate::opaque::OpaqueKind::List,
-                                words: &ws,
-                                bytes: &[],
-                            },
-                            opaque_words,
-                            opaque_bytes,
-                        )
-                        .map_err(|_| EncodeError::InvalidValue(0))?;
+                    let ok = state.update_opaque_ref(
+                        crate::opaque::OpaqueRef {
+                            kind: crate::opaque::OpaqueKind::List,
+                            words: &ws,
+                            bytes: &[],
+                        },
+                        opaque_words,
+                        opaque_bytes,
+                    );
+                    if !ok {
+                        return Err(EncodeError::InvalidValue(0));
+                    }
                 }
                 #[cfg(not(feature = "alloc"))]
                 {
@@ -2076,7 +1914,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn make_encoder(set: &SchemaSet, cfg: EncoderConfig) -> Encoder {
+    fn make_encoder(set: &SchemaSet, cfg: EncoderConfig) -> Encoder<'_> {
         Encoder::new(set, 0, cfg).unwrap()
     }
 

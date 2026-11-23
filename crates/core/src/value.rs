@@ -42,10 +42,10 @@ pub enum BoundedValue<const MAX_LIST: usize, const MAX_STR: usize> {
 }
 
 impl<const MAX_LIST: usize, const MAX_STR: usize> BoundedValue<MAX_LIST, MAX_STR> {
-    pub fn from_str(s: &str) -> Result<Self, ()> {
+    pub fn try_str(s: &str) -> Option<Self> {
         let mut hs = heapless::String::new();
-        hs.push_str(s).map_err(|_| ())?;
-        Ok(Self::Str(hs))
+        hs.push_str(s).ok()?;
+        Some(Self::Str(hs))
     }
     pub fn as_ref(&self) -> ValueRef<'_> {
         match self {

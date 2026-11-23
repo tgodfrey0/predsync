@@ -56,8 +56,10 @@ pub fn required_storage(
     message_index: usize,
 ) -> Option<StorageLayout> {
     let msg = schema.messages.get(message_index)?;
-    let mut layout = StorageLayout::default();
-    layout.field_count = msg.fields.len();
+    let mut layout = StorageLayout {
+        field_count: msg.fields.len(),
+        ..Default::default()
+    };
     for field in msg.fields {
         let is_opaque = match field.ty {
             predsync_schema::ref_::FieldTypeRef::String
