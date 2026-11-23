@@ -11,6 +11,7 @@ std = []
 test-support = []
 
 [dependencies]
+heapless = "0.8"
 libm = "0.2"
 predsync-schema = { path = "../schema" }
 

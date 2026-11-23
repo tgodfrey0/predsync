@@ -551,7 +551,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
             }
         }
         let header_len: usize = if self.id_byte_present { 1 } else { 0 } + 1 + 2;
-        let presence_bytes = (2 * self.predictors.len()).div_ceil(8);
+        let presence_bytes = (2usize * self.predictors.len()).div_ceil(8);
         let payload_bytes = payload_bits.div_ceil(8);
         let len = header_len
             .saturating_add(presence_bytes)
@@ -597,7 +597,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
         for (slot, &code) in plan.presence.iter().enumerate() {
             put_bits(frame, offset * 8 + slot * 2, 2, code as u64)?;
         }
-        offset += (2 * plan.presence.len()).div_ceil(8);
+        offset += (2usize * plan.presence.len()).div_ceil(8);
 
         let mut bit_pos = offset * 8;
         for (field_index, field) in self.fields.iter().enumerate() {
