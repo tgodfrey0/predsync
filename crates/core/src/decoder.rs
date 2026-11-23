@@ -121,19 +121,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
     ) -> Result<Self, ConfigError> {
         let mut message_states = Vec::with_capacity(set.messages.len());
         for message in &set.messages {
-            let mut fields = Vec::with_capacity(message.fields.len());
-            let mut pred_indices = Vec::new();
-            for (index, spec) in message.fields.iter().enumerate() {
-                if spec.predictor.is_some() {
-                    pred_indices.push(index);
-                }
-                fields.push(make_field_info(message, spec)?);
-            }
-            let mut field_to_pred = vec![None; fields.len()];
-            for (slot, &field_index) in pred_indices.iter().enumerate() {
-                field_to_pred[field_index] = Some(slot);
-                fields[field_index].predictor_slot = Some(slot);
-            }
+            let (fields, pred_indices, field_to_pred) = crate::encoder::build_message_descriptors(message)?;
             let mut predictors = Vec::with_capacity(pred_indices.len());
             for &field_index in &pred_indices {
                 let spec = &message.fields[field_index];

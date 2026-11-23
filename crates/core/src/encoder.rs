@@ -412,22 +412,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
             return Err(ConfigError::InvalidMessageIndex);
         };
 
-        let mut fields = Vec::with_capacity(message.fields.len());
-        let mut pred_indices = Vec::new();
-        for (field_index, spec) in message.fields.iter().enumerate() {
-            let field = make_field_info(message, spec)?;
-            if spec.predictor.is_some() {
-                pred_indices.push(field_index);
-            }
-            fields.push(field);
-        }
-        let mut field_to_pred = Vec::with_capacity(fields.len());
-        for (field_index, _) in fields.iter().enumerate() {
-            field_to_pred.push(pred_indices.iter().position(|&index| index == field_index));
-        }
-        for (slot, &field_index) in pred_indices.iter().enumerate() {
-            fields[field_index].predictor_slot = Some(slot);
-        }
+        let (fields, pred_indices, field_to_pred) = build_message_descriptors(message)?;
 
         let n = pred_indices.len();
         let mut predictors = Vec::with_capacity(n);
@@ -847,6 +832,28 @@ fn field_kind(ty: &SchemaScalar) -> FieldKind {
         SchemaScalar::Enum(_) => FieldKind::Enum,
         _ => FieldKind::Numeric,
     }
+}
+
+/// Build runtime field descriptors and predictor index tables for a message.
+/// Used by both encoder and decoder so descriptor layout cannot drift.
+pub(crate) fn build_message_descriptors(
+    message: &MessageSchema,
+) -> Result<(Vec<FieldInfo>, Vec<usize>, Vec<Option<usize>>), ConfigError> {
+    let mut fields = Vec::with_capacity(message.fields.len());
+    let mut pred_indices = Vec::new();
+    for (field_index, spec) in message.fields.iter().enumerate() {
+        let field = make_field_info(message, spec)?;
+        if spec.predictor.is_some() {
+            pred_indices.push(field_index);
+        }
+        fields.push(field);
+    }
+    let mut field_to_pred = alloc::vec![None; fields.len()];
+    for (slot, &field_index) in pred_indices.iter().enumerate() {
+        field_to_pred[field_index] = Some(slot);
+        fields[field_index].predictor_slot = Some(slot);
+    }
+    Ok((fields, pred_indices, field_to_pred))
 }
 
 pub fn make_field_info(
