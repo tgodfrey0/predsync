@@ -363,12 +363,34 @@ impl Encoder<PredictorState> {
     }
 }
 
-impl<P: PredictorBuilder> Encoder<P> {
+impl Encoder {
+    /// Construct an encoder using an explicit runtime registry for custom models.
+    #[cfg(feature = "alloc")]
+    pub fn with_registry(
+        set: &SchemaSet,
+        message_index: usize,
+        cfg: EncoderConfig,
+        registry: &crate::registry::PredictorRegistry,
+    ) -> Result<Self, ConfigError> {
+        Self::with_predictors_and_registry(set, message_index, cfg, Some(registry))
+    }
+}
+
+impl<P: PredictorBuilder + 'static> Encoder<P> {
     /// Construct an encoder with a custom predictor builder/set.
     pub fn with_predictors(
         set: &SchemaSet,
         message_index: usize,
         cfg: EncoderConfig,
+    ) -> Result<Self, ConfigError> {
+        Self::with_predictors_and_registry(set, message_index, cfg, None)
+    }
+
+    fn with_predictors_and_registry(
+        set: &SchemaSet,
+        message_index: usize,
+        cfg: EncoderConfig,
+        registry: Option<&crate::registry::PredictorRegistry>,
     ) -> Result<Self, ConfigError> {
         if cfg.tick_ns == 0 {
             return Err(ConfigError::ZeroTickInterval);
@@ -398,7 +420,30 @@ impl<P: PredictorBuilder> Encoder<P> {
         let mut predictors = Vec::with_capacity(n);
         for (slot, &field_index) in pred_indices.iter().enumerate() {
             let field = &fields[field_index];
-            let state = P::build(&message.fields[field_index], field)?;
+            let spec = &message.fields[field_index];
+            let state = if let Some(predsync_schema::PredictorKind::Custom(name)) = spec.predictor.as_ref().map(|p| &p.kind) {
+                #[cfg(feature = "alloc")]
+                {
+                    if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>() {
+                        let reg = registry.ok_or_else(|| ConfigError::InvalidSchema(alloc::format!(
+                            "custom predictor '{name}' requires an explicit PredictorRegistry"
+                        )))?;
+                        let boxed = reg.build(name, spec, field)?;
+                        // Safety: P is PredictorState in this branch.
+                        let state: PredictorState = PredictorState::Custom(boxed);
+                        unsafe { core::mem::transmute_copy::<PredictorState, P>(&core::mem::ManuallyDrop::new(state)) }
+                    } else {
+                        P::build(spec, field)?
+                    }
+                }
+                #[cfg(not(feature = "alloc"))]
+                {
+                    let _ = name;
+                    P::build(spec, field)?
+                }
+            } else {
+                P::build(spec, field)?
+            };
             let refresh = refresh_period(message, &message.fields[field_index]).unwrap_or(0);
             let reset = reset_period(message, &message.fields[field_index]).unwrap_or(0);
             let divider = n as u64;

@@ -14,6 +14,8 @@ pub mod encoder;
 pub mod hash;
 pub mod predictor;
 pub mod quant;
+#[cfg(feature = "alloc")]
+pub mod registry;
 pub mod slot;
 pub mod tol;
 
@@ -22,6 +24,8 @@ pub use encoder::{
     ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, PredictorBuilder, Presence,
 };
 pub use predsync_schema::{FieldSchema, PredictorKind};
+#[cfg(feature = "alloc")]
+pub use registry::PredictorRegistry;
 pub use slot::{ScalarType, Slot};
 
 /// The trust state of one decoded field.
