@@ -321,8 +321,17 @@ struct PredictorSlot<P> {
 }
 
 /// Builds a predictor instance from schema/field info.
+
+/// Build-time context for predictor construction.
+#[derive(Clone, Copy, Default)]
+pub struct BuildCtx<'a> {
+    #[cfg(feature = "alloc")]
+    pub registry: Option<&'a crate::registry::PredictorRegistry>,
+    #[cfg(not(feature = "alloc"))]
+    _marker: core::marker::PhantomData<&'a ()>,
+}
 pub trait PredictorBuilder: crate::predictor::Predictor + Sized {
-    fn build(spec: &FieldSchema, field: &FieldInfo) -> Result<Self, ConfigError>;
+    fn build(spec: &FieldSchema, field: &FieldInfo, ctx: &BuildCtx<'_>) -> Result<Self, ConfigError>;
 
     fn predict_opaque(&self) -> Option<&Value> {
         None
@@ -334,7 +343,24 @@ pub trait PredictorBuilder: crate::predictor::Predictor + Sized {
 }
 
 impl PredictorBuilder for PredictorState {
-    fn build(spec: &FieldSchema, field: &FieldInfo) -> Result<Self, ConfigError> {
+    fn build(spec: &FieldSchema, field: &FieldInfo, ctx: &BuildCtx<'_>) -> Result<Self, ConfigError> {
+        if let Some(predsync_schema::PredictorKind::Custom(name)) = spec.predictor.as_ref().map(|p| &p.kind) {
+            #[cfg(feature = "alloc")]
+            {
+                let reg = ctx.registry.ok_or_else(|| {
+                    ConfigError::InvalidSchema(alloc::format!(
+                        "custom predictor '{name}' requires an explicit PredictorRegistry"
+                    ))
+                })?;
+                let boxed = reg.build(name, spec, field)?;
+                return Ok(PredictorState::Custom(boxed));
+            }
+            #[cfg(not(feature = "alloc"))]
+            {
+                let _ = name;
+                return Err(ConfigError::InvalidSchema("custom predictor requires alloc registry".into()));
+            }
+        }
         make_predictor(spec, field)
     }
 
@@ -419,37 +445,13 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
         for (slot, &field_index) in pred_indices.iter().enumerate() {
             let field = &fields[field_index];
             let spec = &message.fields[field_index];
-            let state = if let Some(predsync_schema::PredictorKind::Custom(name)) =
-                spec.predictor.as_ref().map(|p| &p.kind)
-            {
+            let ctx = BuildCtx {
                 #[cfg(feature = "alloc")]
-                {
-                    if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>() {
-                        let reg = registry.ok_or_else(|| {
-                            ConfigError::InvalidSchema(alloc::format!(
-                                "custom predictor '{name}' requires an explicit PredictorRegistry"
-                            ))
-                        })?;
-                        let boxed = reg.build(name, spec, field)?;
-                        // Safety: P is PredictorState in this branch.
-                        let state: PredictorState = PredictorState::Custom(boxed);
-                        unsafe {
-                            core::mem::transmute_copy::<PredictorState, P>(
-                                &core::mem::ManuallyDrop::new(state),
-                            )
-                        }
-                    } else {
-                        P::build(spec, field)?
-                    }
-                }
+                registry,
                 #[cfg(not(feature = "alloc"))]
-                {
-                    let _ = name;
-                    P::build(spec, field)?
-                }
-            } else {
-                P::build(spec, field)?
+                _marker: core::marker::PhantomData,
             };
+            let state = P::build(spec, field, &ctx)?;
             let refresh = refresh_period(message, &message.fields[field_index]).unwrap_or(0);
             let reset = reset_period(message, &message.fields[field_index]).unwrap_or(0);
             let divider = n as u64;

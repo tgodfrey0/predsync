@@ -13,6 +13,7 @@ pub mod decoder;
 #[cfg(feature="alloc")]
 pub mod encoder;
 pub mod hash;
+pub mod managed;
 pub mod predictor;
 pub mod quant;
 #[cfg(feature = "alloc")]

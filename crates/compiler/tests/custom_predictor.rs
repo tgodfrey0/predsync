@@ -135,6 +135,7 @@ fn custom_predictor_roundtrip_via_build_rs() {
         fn build(
             _spec: &predsync_schema::FieldSchema,
             _field: &predsync_core::encoder::FieldInfo,
+            _ctx: &predsync_core::encoder::BuildCtx<'_>,
         ) -> Result<Self, predsync_core::ConfigError> {
             Ok(Self::default())
         }

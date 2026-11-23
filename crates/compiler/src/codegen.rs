@@ -245,7 +245,7 @@ fn generate_predictor_set(
     );
     let _ = writeln!(
         out,
-        "    fn build(spec: &predsync_core::FieldSchema, field: &predsync_core::encoder::FieldInfo) -> Result<Self, predsync_core::ConfigError> {{"
+        "    fn build(spec: &predsync_core::FieldSchema, field: &predsync_core::encoder::FieldInfo, _ctx: &predsync_core::encoder::BuildCtx<'_>) -> Result<Self, predsync_core::ConfigError> {{"
     );
     let _ = writeln!(out, "        let _ = field;");
     let _ = writeln!(

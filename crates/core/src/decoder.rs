@@ -126,35 +126,13 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
             for &field_index in &pred_indices {
                 let spec = &message.fields[field_index];
                 let field = &fields[field_index];
-                let state = if let Some(predsync_schema::PredictorKind::Custom(name)) =
-                    spec.predictor.as_ref().map(|p| &p.kind)
-                {
+                let ctx = crate::encoder::BuildCtx {
                     #[cfg(feature = "alloc")]
-                    {
-                        if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>()
-                        {
-                            let reg = registry.ok_or_else(|| ConfigError::InvalidSchema(alloc::format!(
-                                "custom predictor '{name}' requires an explicit PredictorRegistry"
-                            )))?;
-                            let boxed = reg.build(name, spec, field)?;
-                            let state: PredictorState = PredictorState::Custom(boxed);
-                            unsafe {
-                                core::mem::transmute_copy::<PredictorState, P>(
-                                    &core::mem::ManuallyDrop::new(state),
-                                )
-                            }
-                        } else {
-                            P::build(spec, field)?
-                        }
-                    }
+                    registry,
                     #[cfg(not(feature = "alloc"))]
-                    {
-                        let _ = name;
-                        P::build(spec, field)?
-                    }
-                } else {
-                    P::build(spec, field)?
+                    _marker: core::marker::PhantomData,
                 };
+                let state = P::build(spec, field, &ctx)?;
                 predictors.push(state);
             }
             let n_pred = pred_indices.len();
