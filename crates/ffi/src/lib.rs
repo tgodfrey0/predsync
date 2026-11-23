@@ -5,7 +5,7 @@
 //! every entry point converts a panic into a status code.
 
 use std::{
-    ffi::{c_char, c_void},
+    ffi::{CStr, c_char, c_void},
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice, str,
 };
@@ -154,6 +154,11 @@ pub struct PredsyncSet {
     set: SchemaSet,
 }
 
+/// Opaque handle to an explicit runtime predictor registry.
+pub struct PredsyncRegistry {
+    registry: predsync_core::PredictorRegistry,
+}
+
 /// Opaque handle to one message encoder.
 pub struct PredsyncEncoder {
     encoder: Encoder,
@@ -197,6 +202,202 @@ pub fn value_scalar(bits: u64, element: PredsyncScalarKind) -> PredsyncValue {
         len: 0,
         cap: 0,
     }
+}
+
+/// C callback signature for a runtime custom predictor model.
+///
+/// All function pointers may be null except `predict` and `state_hash` are optional? no:
+/// `reset`, `update`, `predict`, `state_hash` must be non-null. `ctx` is passed through.
+/// The callback is outside predsync cross-platform bit-exactness guarantees.
+pub type PredsyncModelReset = unsafe extern "C" fn(ctx: *mut c_void);
+pub type PredsyncModelUpdate = unsafe extern "C" fn(ctx: *mut c_void, t: u64, x: f64) -> i32;
+pub type PredsyncModelPredict =
+    unsafe extern "C" fn(ctx: *mut c_void, t: u64, out: *mut f64) -> i32;
+pub type PredsyncModelStateHash = unsafe extern "C" fn(ctx: *mut c_void) -> u64;
+
+struct CCallbackPredictor {
+    ctx: usize,
+    reset: PredsyncModelReset,
+    update: PredsyncModelUpdate,
+    predict: PredsyncModelPredict,
+    state_hash: PredsyncModelStateHash,
+}
+unsafe impl Send for CCallbackPredictor {}
+unsafe impl Sync for CCallbackPredictor {}
+impl std::fmt::Debug for CCallbackPredictor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CCallbackPredictor")
+    }
+}
+impl predsync_core::predictor::Predictor for CCallbackPredictor {
+    fn reset(&mut self) {
+        unsafe { (self.reset)(self.ctx as *mut c_void) }
+    }
+    fn update(&mut self, t: u64, x: f64) -> Result<(), predsync_core::predictor::PredictorError> {
+        let rc = unsafe { (self.update)(self.ctx as *mut c_void, t, x) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(predsync_core::predictor::PredictorError::NonMonotonic)
+        }
+    }
+    fn predict(&self, t: u64) -> Option<f64> {
+        let mut out = 0.0f64;
+        let ok = unsafe { (self.predict)(self.ctx as *mut c_void, t, &mut out as *mut f64) };
+        if ok != 0 { Some(out) } else { None }
+    }
+    fn state_hash(&self) -> u64 {
+        unsafe { (self.state_hash)(self.ctx as *mut c_void) }
+    }
+}
+
+/// Create an empty explicit predictor registry.
+#[unsafe(no_mangle)]
+pub extern "C" fn predsync_registry_new() -> *mut PredsyncRegistry {
+    match catch_unwind(AssertUnwindSafe(|| {
+        Box::into_raw(Box::new(PredsyncRegistry {
+            registry: predsync_core::PredictorRegistry::new(),
+        }))
+    })) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Free a predictor registry.
+///
+/// # Safety
+/// `registry` must be null or a live handle returned by `predsync_registry_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_registry_free(registry: *mut PredsyncRegistry) {
+    let _ = guard(|| {
+        if !registry.is_null() {
+            unsafe {
+                drop(Box::from_raw(registry));
+            }
+        }
+        PredsyncStatus::Ok
+    });
+}
+
+/// Register a C callback custom predictor model in an explicit registry.
+///
+/// # Safety
+/// `registry` must be live, `name` must be a valid C string, and callbacks must remain valid for registry use.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_registry_register_model(
+    registry: *mut PredsyncRegistry,
+    name: *const c_char,
+    ctx: *mut c_void,
+    reset: PredsyncModelReset,
+    update: PredsyncModelUpdate,
+    predict: PredsyncModelPredict,
+    state_hash: PredsyncModelStateHash,
+) -> PredsyncStatus {
+    guard(|| {
+        let Some(registry) = (unsafe { registry.as_mut() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        if name.is_null() {
+            return PredsyncStatus::NullPointer;
+        }
+        let name = unsafe { CStr::from_ptr(name) }
+            .to_str()
+            .map_err(|_| ())
+            .ok();
+        let Some(name) = name else {
+            return PredsyncStatus::InvalidValue;
+        };
+        let ctx = ctx as usize;
+        registry
+            .registry
+            .register_model(name, move |_spec, _field| {
+                Box::new(CCallbackPredictor {
+                    ctx,
+                    reset,
+                    update,
+                    predict,
+                    state_hash,
+                })
+            });
+        PredsyncStatus::Ok
+    })
+}
+
+/// Construct an encoder using an explicit runtime registry.
+///
+/// # Safety
+/// Handles must be live and `out` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_encoder_new_with_registry(
+    set: *const PredsyncSet,
+    registry: *const PredsyncRegistry,
+    message_index: usize,
+    tick_ns: u64,
+    max_resets_per_frame: u8,
+    has_max_resets_per_frame: bool,
+    out: *mut *mut PredsyncEncoder,
+) -> PredsyncStatus {
+    guard(|| {
+        let Some(set) = (unsafe { set.as_ref() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let Some(registry) = (unsafe { registry.as_ref() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let Some(out) = (unsafe { out.as_mut() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let cfg = EncoderConfig {
+            tick_ns,
+            max_resets_per_frame: if has_max_resets_per_frame {
+                Some(max_resets_per_frame)
+            } else {
+                None
+            },
+        };
+        let encoder = match Encoder::with_registry(&set.set, message_index, cfg, &registry.registry)
+        {
+            Ok(v) => v,
+            Err(_) => return PredsyncStatus::InvalidSchema,
+        };
+        *out = Box::into_raw(Box::new(PredsyncEncoder { encoder }));
+        PredsyncStatus::Ok
+    })
+}
+
+/// Construct a decoder using an explicit runtime registry.
+///
+/// # Safety
+/// Handles must be live and `out` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_decoder_new_with_registry(
+    set: *const PredsyncSet,
+    registry: *const PredsyncRegistry,
+    resync_n: u8,
+    out: *mut *mut PredsyncDecoder,
+) -> PredsyncStatus {
+    guard(|| {
+        let Some(set) = (unsafe { set.as_ref() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let Some(registry) = (unsafe { registry.as_ref() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let Some(out) = (unsafe { out.as_mut() }) else {
+            return PredsyncStatus::NullPointer;
+        };
+        let decoder = match Decoder::with_registry(
+            &set.set,
+            DecoderConfig { resync_n },
+            &registry.registry,
+        ) {
+            Ok(v) => v,
+            Err(_) => return PredsyncStatus::InvalidSchema,
+        };
+        *out = Box::into_raw(Box::new(PredsyncDecoder { decoder }));
+        PredsyncStatus::Ok
+    })
 }
 
 /// Build a borrowed string value.

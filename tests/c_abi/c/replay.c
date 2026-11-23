@@ -179,6 +179,57 @@ static int replay_vector(const CVector *vector)
     return failures > before;
 }
 
+static void my_reset(void *ctx) { (void)ctx; }
+static int32_t my_update(void *ctx, uint64_t t, double x) { (void)ctx; (void)t; *(double*)(((void**)ctx)[0]) = x; return 0; }
+static int32_t my_predict(void *ctx, uint64_t t, double *out) { (void)t; *out = *(double*)(((void**)ctx)[0]); return *(int*)(((void**)ctx)[1]); }
+static uint64_t my_state_hash(void *ctx) { double v = *(double*)(((void**)ctx)[0]); uint64_t u; memcpy(&u, &v, sizeof(u)); return u; }
+
+static int check_registry(void)
+{
+    const char yaml[] =
+        "name: custom\n"
+        "fields:\n"
+        "  - name: x\n"
+        "    type: f64\n"
+        "    predictor: { kind: my_model, window: 4 }\n"
+        "    tolerance: { abs: 0.1 }\n"
+        "    refresh: 4\n"
+        "    reset: 8\n";
+    PredsyncSet *set = NULL;
+    CHECK(predsync_set_from_yaml(yaml, strlen(yaml), &set) == CSTATUS_OK, "custom schema parse failed");
+    if (set == NULL) return 1;
+
+    PredsyncRegistry *reg = predsync_registry_new();
+    CHECK(reg != NULL, "registry_new failed");
+    PredsyncEncoder *enc = NULL;
+    PredsyncStatus st = predsync_encoder_new_with_registry(set, reg, 0, 1, 0, false, &enc);
+    CHECK(st == InvalidSchema, "unknown registry name should fail at construction");
+    if (enc != NULL) { predsync_encoder_free(enc); enc = NULL; }
+
+    double last = 0.0; int has = 0; void* ctxv[2] = {&last, &has};
+    CHECK(predsync_registry_register_model(reg, "my_model", ctxv, my_reset, my_update, my_predict, my_state_hash) == CSTATUS_OK, "register_model failed");
+    has = 1;
+    st = predsync_encoder_new_with_registry(set, reg, 0, 1, 0, false, &enc);
+    CHECK(st == CSTATUS_OK, "registered model should construct");
+    PredsyncDecoder *dec = NULL;
+    CHECK(predsync_decoder_new_with_registry(set, reg, 3, &dec) == CSTATUS_OK, "decoder with registry failed");
+    PredsyncValue vals[1];
+    memset(vals, 0, sizeof(vals));
+    vals[0].kind = 0; /* Scalar */
+    vals[0].element = 11; /* F64 */
+    vals[0].scalar = 0x3ff0000000000000ULL; /* 1.0 */
+    uint8_t buf[256]; size_t written = 0; PredsyncEncodeInfo info; uint32_t err = 0;
+    CHECK(predsync_encode(enc, vals, 1, 1, buf, sizeof(buf), &written, &info, &err) == CSTATUS_OK, "encode with registry failed");
+    PredsyncDecoded *decoded = NULL; uint32_t derr = 0;
+    CHECK(predsync_decode_feed(dec, buf, written, &decoded, &derr) == CSTATUS_OK, "decode with registry failed");
+    if (decoded) predsync_decoded_free(decoded);
+    predsync_decoder_free(dec);
+    predsync_encoder_free(enc);
+    predsync_registry_free(reg);
+    predsync_set_free(set);
+    return 0;
+}
+
 static int check_generated_helpers(void)
 {
     DemoTelemetry message;
@@ -227,6 +278,7 @@ int predsync_c_replay_vectors(void)
         }
     }
     check_generated_helpers();
+    check_registry();
     if (failures != 0) {
         fprintf(stderr, "%d C ABI checks failed\n", failures);
         return 1;

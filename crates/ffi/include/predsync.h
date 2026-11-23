@@ -208,9 +208,29 @@ typedef struct PredsyncDecoder PredsyncDecoder;
 typedef struct PredsyncEncoder PredsyncEncoder;
 
 /**
+ * Opaque handle to an explicit runtime predictor registry.
+ */
+typedef struct PredsyncRegistry PredsyncRegistry;
+
+/**
  * Opaque handle to a validated schema set.
  */
 typedef struct PredsyncSet PredsyncSet;
+
+/**
+ * C callback signature for a runtime custom predictor model.
+ *
+ * All function pointers may be null except `predict` and `state_hash` are optional? no:
+ * `reset`, `update`, `predict`, `state_hash` must be non-null. `ctx` is passed through.
+ * The callback is outside predsync cross-platform bit-exactness guarantees.
+ */
+typedef void (*PredsyncModelReset)(void *ctx);
+
+typedef int32_t (*PredsyncModelUpdate)(void *ctx, uint64_t t, double x);
+
+typedef int32_t (*PredsyncModelPredict)(void *ctx, uint64_t t, double *out);
+
+typedef uint64_t (*PredsyncModelStateHash)(void *ctx);
 
 /**
  * One value crossing the C boundary.
@@ -271,6 +291,58 @@ typedef struct PredsyncEncodeInfo {
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+/**
+ * Create an empty explicit predictor registry.
+ */
+struct PredsyncRegistry *predsync_registry_new(void);
+
+/**
+ * Free a predictor registry.
+ *
+ * # Safety
+ * `registry` must be null or a live handle returned by `predsync_registry_new`.
+ */
+void predsync_registry_free(struct PredsyncRegistry *registry);
+
+/**
+ * Register a C callback custom predictor model in an explicit registry.
+ *
+ * # Safety
+ * `registry` must be live, `name` must be a valid C string, and callbacks must remain valid for registry use.
+ */
+PredsyncStatus predsync_registry_register_model(struct PredsyncRegistry *registry,
+                                                const char *name,
+                                                void *ctx,
+                                                PredsyncModelReset reset,
+                                                PredsyncModelUpdate update,
+                                                PredsyncModelPredict predict,
+                                                PredsyncModelStateHash state_hash);
+
+/**
+ * Construct an encoder using an explicit runtime registry.
+ *
+ * # Safety
+ * Handles must be live and `out` must be writable.
+ */
+PredsyncStatus predsync_encoder_new_with_registry(const struct PredsyncSet *set,
+                                                  const struct PredsyncRegistry *registry,
+                                                  uintptr_t message_index,
+                                                  uint64_t tick_ns,
+                                                  uint8_t max_resets_per_frame,
+                                                  bool has_max_resets_per_frame,
+                                                  struct PredsyncEncoder **out);
+
+/**
+ * Construct a decoder using an explicit runtime registry.
+ *
+ * # Safety
+ * Handles must be live and `out` must be writable.
+ */
+PredsyncStatus predsync_decoder_new_with_registry(const struct PredsyncSet *set,
+                                                  const struct PredsyncRegistry *registry,
+                                                  uint8_t resync_n,
+                                                  struct PredsyncDecoder **out);
 
 /**
  * Parse a schema set from UTF-8 YAML and return an owned opaque handle.

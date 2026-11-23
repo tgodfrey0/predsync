@@ -4,9 +4,7 @@ use predsync_core::predictor::{Predictor, PredictorError};
 use predsync_core::{
     Decoder, DecoderConfig, Encoder, EncoderConfig, PredictorRegistry, Slot, Value,
 };
-use predsync_schema::{
-    FieldSchema, MessageSchema, PredictorKind, PredictorSpec, SchemaSet, SyncDefaults,
-};
+use predsync_schema::SchemaSet;
 
 fn custom_schema() -> SchemaSet {
     let yaml = r#"

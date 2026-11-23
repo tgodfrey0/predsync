@@ -96,6 +96,50 @@ impl PyRegistry {
         let _ = py;
         Ok(())
     }
+
+    #[pyo3(signature = (name, callable, trace, schema_yaml, *, message=0, field=0))]
+    fn register_model_checked(
+        &mut self,
+        py: Python<'_>,
+        name: String,
+        callable: Py<PyAny>,
+        trace: String,
+        schema_yaml: String,
+        message: usize,
+        field: usize,
+    ) -> PyResult<()> {
+        let set = parse_schema(&schema_yaml)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?
+            .set;
+        let msg = set
+            .messages
+            .get(message)
+            .ok_or_else(|| PyValueError::new_err("message index out of range"))?;
+        let spec = msg
+            .fields
+            .get(field)
+            .ok_or_else(|| PyValueError::new_err("field index out of range"))?;
+        let finfo = predsync_core::encoder::make_field_info(msg, spec)
+            .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
+        let cb = std::sync::Arc::new(callable);
+        self.inner
+            .register_model_checked(
+                name,
+                move |_spec, _field| {
+                    Box::new(PyPredictor {
+                        cb: cb.clone(),
+                        state: 0,
+                        last: None,
+                    })
+                },
+                &trace,
+                spec,
+                &finfo,
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let _ = py;
+        Ok(())
+    }
 }
 
 struct PyPredictor {
@@ -151,14 +195,14 @@ struct PyEncoder {
     schema_yaml: String,
     info: MessageInfo,
     encoder: Encoder,
-    registry: Option<PyRegistry>,
+    _registry: Option<PyRegistry>,
 }
 
 #[pyclass(name = "Decoder", unsendable)]
 struct PyDecoder {
     info: MessageInfo,
     decoder: Decoder,
-    registry: Option<PyRegistry>,
+    _registry: Option<PyRegistry>,
 }
 
 #[pyclass(name = "DecodedFrame")]
@@ -212,7 +256,7 @@ impl PyEncoder {
             schema_yaml,
             info,
             encoder,
-            registry: None,
+            _registry: None,
         })
     }
 
@@ -280,7 +324,7 @@ impl PyDecoder {
         Ok(Self {
             info,
             decoder,
-            registry: None,
+            _registry: None,
         })
     }
 
@@ -555,7 +599,7 @@ fn encoder_with_registry(
         schema_yaml,
         info,
         encoder,
-        registry: None,
+        _registry: None,
     })
 }
 
@@ -581,7 +625,7 @@ fn decoder_with_registry(
     Ok(PyDecoder {
         info,
         decoder,
-        registry: None,
+        _registry: None,
     })
 }
 

@@ -99,7 +99,11 @@ impl Decoder<PredictorState> {
 
 impl Decoder {
     #[cfg(feature = "alloc")]
-    pub fn with_registry(set: &SchemaSet, cfg: DecoderConfig, registry: &crate::registry::PredictorRegistry) -> Result<Self, ConfigError> {
+    pub fn with_registry(
+        set: &SchemaSet,
+        cfg: DecoderConfig,
+        registry: &crate::registry::PredictorRegistry,
+    ) -> Result<Self, ConfigError> {
         Self::with_predictors_and_registry(set, cfg, Some(registry))
     }
 }
@@ -110,7 +114,11 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
         Self::with_predictors_and_registry(set, cfg, None)
     }
 
-    fn with_predictors_and_registry(set: &SchemaSet, cfg: DecoderConfig, registry: Option<&crate::registry::PredictorRegistry>) -> Result<Self, ConfigError> {
+    fn with_predictors_and_registry(
+        set: &SchemaSet,
+        cfg: DecoderConfig,
+        registry: Option<&crate::registry::PredictorRegistry>,
+    ) -> Result<Self, ConfigError> {
         let mut message_states = Vec::with_capacity(set.messages.len());
         for message in &set.messages {
             let mut fields = Vec::with_capacity(message.fields.len());
@@ -130,16 +138,23 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
             for &field_index in &pred_indices {
                 let spec = &message.fields[field_index];
                 let field = &fields[field_index];
-                let state = if let Some(predsync_schema::PredictorKind::Custom(name)) = spec.predictor.as_ref().map(|p| &p.kind) {
+                let state = if let Some(predsync_schema::PredictorKind::Custom(name)) =
+                    spec.predictor.as_ref().map(|p| &p.kind)
+                {
                     #[cfg(feature = "alloc")]
                     {
-                        if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>() {
+                        if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>()
+                        {
                             let reg = registry.ok_or_else(|| ConfigError::InvalidSchema(alloc::format!(
                                 "custom predictor '{name}' requires an explicit PredictorRegistry"
                             )))?;
                             let boxed = reg.build(name, spec, field)?;
                             let state: PredictorState = PredictorState::Custom(boxed);
-                            unsafe { core::mem::transmute_copy::<PredictorState, P>(&core::mem::ManuallyDrop::new(state)) }
+                            unsafe {
+                                core::mem::transmute_copy::<PredictorState, P>(
+                                    &core::mem::ManuallyDrop::new(state),
+                                )
+                            }
                         } else {
                             P::build(spec, field)?
                         }

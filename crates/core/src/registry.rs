@@ -10,10 +10,11 @@ use predsync_schema::FieldSchema;
 
 use crate::ConfigError;
 use crate::encoder::FieldInfo;
-use crate::predictor::{Predictor, check_predictor, ConformanceError};
+use crate::predictor::{ConformanceError, Predictor, check_predictor};
 
 /// Factory for a runtime custom predictor model.
-pub type PredictorFactory = Box<dyn Fn(&FieldSchema, &FieldInfo) -> Box<dyn Predictor> + Send + Sync>;
+pub type PredictorFactory =
+    Box<dyn Fn(&FieldSchema, &FieldInfo) -> Box<dyn Predictor> + Send + Sync>;
 
 /// Explicit registry mapping custom predictor names to runtime factories.
 #[derive(Default)]
@@ -24,7 +25,10 @@ pub struct PredictorRegistry {
 impl core::fmt::Debug for PredictorRegistry {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PredictorRegistry")
-            .field("models", &self.models.keys().collect::<alloc::vec::Vec<_>>())
+            .field(
+                "models",
+                &self.models.keys().collect::<alloc::vec::Vec<_>>(),
+            )
             .finish()
     }
 }
@@ -63,7 +67,12 @@ impl PredictorRegistry {
     }
 
     /// Build a predictor by registered custom name.
-    pub fn build(&self, name: &str, spec: &FieldSchema, field: &FieldInfo) -> Result<Box<dyn Predictor>, ConfigError> {
+    pub fn build(
+        &self,
+        name: &str,
+        spec: &FieldSchema,
+        field: &FieldInfo,
+    ) -> Result<Box<dyn Predictor>, ConfigError> {
         let Some(factory) = self.models.get(name) else {
             return Err(ConfigError::InvalidSchema(alloc::format!(
                 "unknown custom predictor model '{name}': not registered in PredictorRegistry"

@@ -421,17 +421,25 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
         for (slot, &field_index) in pred_indices.iter().enumerate() {
             let field = &fields[field_index];
             let spec = &message.fields[field_index];
-            let state = if let Some(predsync_schema::PredictorKind::Custom(name)) = spec.predictor.as_ref().map(|p| &p.kind) {
+            let state = if let Some(predsync_schema::PredictorKind::Custom(name)) =
+                spec.predictor.as_ref().map(|p| &p.kind)
+            {
                 #[cfg(feature = "alloc")]
                 {
                     if core::any::TypeId::of::<P>() == core::any::TypeId::of::<PredictorState>() {
-                        let reg = registry.ok_or_else(|| ConfigError::InvalidSchema(alloc::format!(
-                            "custom predictor '{name}' requires an explicit PredictorRegistry"
-                        )))?;
+                        let reg = registry.ok_or_else(|| {
+                            ConfigError::InvalidSchema(alloc::format!(
+                                "custom predictor '{name}' requires an explicit PredictorRegistry"
+                            ))
+                        })?;
                         let boxed = reg.build(name, spec, field)?;
                         // Safety: P is PredictorState in this branch.
                         let state: PredictorState = PredictorState::Custom(boxed);
-                        unsafe { core::mem::transmute_copy::<PredictorState, P>(&core::mem::ManuallyDrop::new(state)) }
+                        unsafe {
+                            core::mem::transmute_copy::<PredictorState, P>(
+                                &core::mem::ManuallyDrop::new(state),
+                            )
+                        }
                     } else {
                         P::build(spec, field)?
                     }
@@ -828,7 +836,7 @@ fn field_kind(ty: &SchemaScalar) -> FieldKind {
     }
 }
 
-pub(crate) fn make_field_info(
+pub fn make_field_info(
     message: &MessageSchema,
     spec: &FieldSchema,
 ) -> Result<FieldInfo, ConfigError> {
