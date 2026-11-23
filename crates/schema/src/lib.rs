@@ -32,8 +32,14 @@ pub struct StorageLayout {
     pub presence_bytes: usize,
 }
 impl StorageLayout {
-    pub fn total_opaque_words(&self) -> usize { self.opaque_words_per_state.saturating_add(self.staging_words) }
-    pub fn total_opaque_bytes(&self) -> usize { self.opaque_bytes_per_state.saturating_add(self.staging_bytes) }
+    pub fn total_opaque_words(&self) -> usize {
+        self.opaque_words_per_state
+            .saturating_add(self.staging_words)
+    }
+    pub fn total_opaque_bytes(&self) -> usize {
+        self.opaque_bytes_per_state
+            .saturating_add(self.staging_bytes)
+    }
 }
 /// Maximum string or list length.
 pub const MAX_LEN: u16 = u16::MAX;
@@ -65,6 +71,8 @@ impl SchemaSet {
     /// Borrow as SchemaRef (empty messages placeholder; full conversion requires nested backing storage).
     /// For generated no-alloc schemas, prefer generated const SchemaRef.
     pub fn as_schema_ref(&self) -> ref_::SchemaRef<'_> {
+        // Best-effort: empty for now; callers should use storage_layout on SchemaSet.
+        // Full borrowed conversion requires mapping owned FieldType to FieldTypeRef.
         ref_::SchemaRef { messages: &[] }
     }
 
@@ -74,13 +82,22 @@ impl SchemaSet {
         let mut layout = StorageLayout::default();
         layout.field_count = msg.fields.len();
         for field in &msg.fields {
-            let is_opaque = matches!(field.ty, FieldType::String | FieldType::List(_) | FieldType::Scalar(ScalarType::Bool | ScalarType::Enum(_)));
+            let is_opaque = matches!(
+                field.ty,
+                FieldType::String
+                    | FieldType::List(_)
+                    | FieldType::Scalar(ScalarType::Bool | ScalarType::Enum(_))
+            );
             if field.predictor.is_some() {
                 layout.predictor_count += 1;
                 if is_opaque {
                     match &field.ty {
-                        FieldType::String => layout.opaque_bytes_per_state += field.max_len.unwrap_or(0) as usize,
-                        FieldType::List(_) => layout.opaque_words_per_state += field.max_len.unwrap_or(0) as usize,
+                        FieldType::String => {
+                            layout.opaque_bytes_per_state += field.max_len.unwrap_or(0) as usize
+                        }
+                        FieldType::List(_) => {
+                            layout.opaque_words_per_state += field.max_len.unwrap_or(0) as usize
+                        }
                         _ => layout.opaque_words_per_state += 1,
                     }
                 }

@@ -12,7 +12,7 @@ pub struct FieldStorage {
 pub struct StorageLayout {
     pub field_count: usize,
     pub predictor_count: usize,
-    /// u64 words per persistent opaque state pool (sum of max_len for list fields, 1 for scalar opaque, 0 for string).
+    /// u64 words per persistent opaque state pool (sum of max_len for list fields, 1 for scalar opaque).
     pub opaque_words_per_state: usize,
     /// bytes per persistent opaque state pool (max_len for string fields).
     pub opaque_bytes_per_state: usize,
@@ -32,47 +32,65 @@ impl StorageLayout {
         self.opaque_bytes_per_state
             .saturating_add(self.staging_bytes)
     }
+    /// Opaque words needed by one encoder (state only).
+    pub fn encoder_opaque_words(&self) -> usize {
+        self.opaque_words_per_state
+    }
+    /// Opaque bytes needed by one encoder (state only).
+    pub fn encoder_opaque_bytes(&self) -> usize {
+        self.opaque_bytes_per_state
+    }
+    /// Opaque words needed by one decoder (state + staging).
+    pub fn decoder_opaque_words(&self) -> usize {
+        self.total_opaque_words()
+    }
+    /// Opaque bytes needed by one decoder (state + staging).
+    pub fn decoder_opaque_bytes(&self) -> usize {
+        self.total_opaque_bytes()
+    }
 }
 
-use predsync_schema::ref_::{FieldTypeRef, SchemaRef};
-
-/// Compute storage layout for a message in a borrowed schema.
-/// Returns error if max_len/field counts overflow reasonable limits.
-pub fn required_storage(schema: &SchemaRef<'_>, message_index: usize) -> Option<StorageLayout> {
+/// Compute storage layout from borrowed schema.
+pub fn required_storage(
+    schema: &predsync_schema::ref_::SchemaRef<'_>,
+    message_index: usize,
+) -> Option<StorageLayout> {
     let msg = schema.messages.get(message_index)?;
-    let mut layout = StorageLayout {
-        field_count: msg.fields.len(),
-        predictor_count: 0,
-        opaque_words_per_state: 0,
-        opaque_bytes_per_state: 0,
-        staging_words: 0,
-        staging_bytes: 0,
-        presence_bytes: 0,
-    };
+    let mut layout = StorageLayout::default();
+    layout.field_count = msg.fields.len();
     for field in msg.fields {
         let is_opaque = match field.ty {
-            FieldTypeRef::String
-            | FieldTypeRef::List(_)
-            | FieldTypeRef::Enum { .. }
-            | FieldTypeRef::EnumNamed(_) => true,
-            FieldTypeRef::Scalar(ref s) => {
+            predsync_schema::ref_::FieldTypeRef::String
+            | predsync_schema::ref_::FieldTypeRef::List(_)
+            | predsync_schema::ref_::FieldTypeRef::Enum { .. }
+            | predsync_schema::ref_::FieldTypeRef::EnumNamed(_) => true,
+            predsync_schema::ref_::FieldTypeRef::Scalar(ref s) => {
                 #[cfg(feature = "alloc")]
-                { matches!(s, predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum(_)) }
+                {
+                    matches!(
+                        s,
+                        predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum(_)
+                    )
+                }
                 #[cfg(not(feature = "alloc"))]
-                { matches!(s, predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum) }
-            },
+                {
+                    matches!(
+                        s,
+                        predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum
+                    )
+                }
+            }
         };
-        let has_pred = field.predictor.is_some();
-        if has_pred {
+        if field.predictor.is_some() {
             layout.predictor_count += 1;
             if is_opaque {
                 match field.ty {
-                    FieldTypeRef::String => {
+                    predsync_schema::ref_::FieldTypeRef::String => {
                         let cap = field.max_len? as usize;
                         layout.opaque_bytes_per_state =
                             layout.opaque_bytes_per_state.checked_add(cap)?;
                     }
-                    FieldTypeRef::List(_) => {
+                    predsync_schema::ref_::FieldTypeRef::List(_) => {
                         let cap = field.max_len? as usize;
                         layout.opaque_words_per_state =
                             layout.opaque_words_per_state.checked_add(cap)?;

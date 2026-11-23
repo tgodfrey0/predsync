@@ -56,23 +56,23 @@ pub trait Predictor {
 
 /// Errors reported by predictor conformance checks.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub struct ConformanceError(pub alloc::string::String);
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 impl core::fmt::Display for ConformanceError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-#[cfg(all(feature="alloc", feature = "std"))]
+#[cfg(all(feature = "alloc", feature = "std"))]
 impl std::error::Error for ConformanceError {}
 
 /// Check a predictor implementation against a predictor trace JSON.
 ///
 /// The trace format is the same as `tests/vectors/predictor_*.json`.
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub fn check_predictor(predictor: &mut dyn Predictor, trace: &str) -> Result<(), ConformanceError> {
     let samples = parse_trace_samples(trace)?;
     let queries = parse_trace_queries(trace)?;
@@ -139,7 +139,7 @@ pub fn check_predictor(predictor: &mut dyn Predictor, trace: &str) -> Result<(),
     Ok(())
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn trace_field_value<'a>(text: &'a str, key: &str) -> Result<&'a str, ConformanceError> {
     let pattern = alloc::format!("\"{key}\"");
     let start = text
@@ -152,7 +152,7 @@ fn trace_field_value<'a>(text: &'a str, key: &str) -> Result<&'a str, Conformanc
     Ok(rest[colon + 1..].trim_start())
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn parse_trace_number(text: &str, from: usize) -> Result<(f64, usize), ConformanceError> {
     let bytes = text.as_bytes();
     let mut i = from;
@@ -174,7 +174,7 @@ fn parse_trace_number(text: &str, from: usize) -> Result<(f64, usize), Conforman
     Ok((n, i))
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn trace_array_body<'a>(text: &'a str, key: &str) -> Result<&'a str, ConformanceError> {
     let value = trace_field_value(text, key)?;
     if !value.starts_with('[') {
@@ -196,7 +196,7 @@ fn trace_array_body<'a>(text: &'a str, key: &str) -> Result<&'a str, Conformance
     Err(ConformanceError(alloc::format!("unterminated array {key}")))
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn parse_trace_samples(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, ConformanceError> {
     let body = trace_array_body(text, "samples")?;
     let bytes = body.as_bytes();
@@ -228,7 +228,7 @@ fn parse_trace_samples(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, Confor
     Ok(samples)
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn parse_trace_queries(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, ConformanceError> {
     let body = trace_array_body(text, "queries")?;
     let bytes = body.as_bytes();
