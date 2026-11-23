@@ -36,6 +36,11 @@ pub fn message_id(qualified_name: &str) -> u8 {
 
 /// State hash over an ordered predictor window, oldest entry first.
 pub fn state_hash(samples: &[(u64, f64)]) -> u64 {
+    state_hash_u64_pair_slice(samples)
+}
+
+/// State hash over an ordered predictor window, oldest entry first.
+pub fn state_hash_u64_pair_slice(samples: &[(u64, f64)]) -> u64 {
     let mut hash = fnv1a64_update(FNV1A64_OFFSET, &(samples.len() as u64).to_le_bytes());
     for &(t, x) in samples {
         hash = fnv1a64_update(hash, &t.to_le_bytes());

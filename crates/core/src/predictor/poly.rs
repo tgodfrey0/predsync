@@ -1,14 +1,13 @@
 //! Polynomial extrapolation for linear, quadratic and cubic predictors.
 
 use super::{Predictor, PredictorError};
-use crate::hash::state_hash;
-use alloc::vec::Vec;
+use crate::hash::state_hash_u64_pair_slice;
 
 /// A least-squares polynomial predictor of degree `D` over a sliding time window.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PolyPredictor<const D: usize> {
     window: usize,
-    samples: Vec<(u64, f64)>,
+    samples: heapless::Vec<(u64, f64), { predsync_schema::MAX_WINDOW as usize }>,
 }
 
 /// Degree-1 predictor.
@@ -26,7 +25,7 @@ impl<const D: usize> PolyPredictor<D> {
         assert!(D <= 3, "polynomial degree above 3 is not supported");
         Self {
             window,
-            samples: Vec::with_capacity(window),
+            samples: heapless::Vec::new(),
         }
     }
 
@@ -36,8 +35,8 @@ impl<const D: usize> PolyPredictor<D> {
         {
             return Err(PredictorError::NonMonotonic);
         }
-        self.samples.push((t, x));
-        if self.samples.len() > self.window {
+        let _ = self.samples.push((t, x));
+        while self.samples.len() > self.window {
             self.samples.remove(0);
         }
         Ok(())
@@ -52,7 +51,7 @@ impl<const D: usize> PolyPredictor<D> {
     }
 
     pub fn state_hash(&self) -> u64 {
-        state_hash(&self.samples)
+        state_hash_u64_pair_slice(&self.samples)
     }
 
     /// Fit the current window and evaluate the polynomial at `t`.

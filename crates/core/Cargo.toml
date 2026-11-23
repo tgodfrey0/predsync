@@ -6,14 +6,14 @@ license.workspace = true
 
 [features]
 default = ["alloc"]
-alloc = []
+alloc = ["predsync-schema/alloc"]
 std = []
 test-support = []
 
 [dependencies]
 heapless = "0.8"
 libm = "0.2"
-predsync-schema = { path = "../schema" }
+predsync-schema = { path = "../schema", default-features = false }
 
 [dev-dependencies]
 predsync-compiler = { path = "../compiler" }
