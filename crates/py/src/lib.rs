@@ -98,6 +98,7 @@ impl PyRegistry {
     }
 
     #[pyo3(signature = (name, callable, trace, schema_yaml, *, message=0, field=0))]
+    #[allow(clippy::too_many_arguments)]
     fn register_model_checked(
         &mut self,
         py: Python<'_>,
