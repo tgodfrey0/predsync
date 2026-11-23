@@ -1,6 +1,6 @@
 //! Polynomial extrapolation for linear, quadratic and cubic predictors.
 
-use super::PredictorError;
+use super::{Predictor, PredictorError};
 use crate::hash::state_hash;
 use alloc::vec::Vec;
 
@@ -56,6 +56,10 @@ impl<const D: usize> PolyPredictor<D> {
 
     /// Fit the current window and evaluate the polynomial at `t`.
     pub fn predict(&self, t: u64) -> Option<f64> {
+        self.predict_at(t)
+    }
+
+    fn predict_at(&self, t: u64) -> Option<f64> {
         let n = self.samples.len();
         let m = Self::MIN_SAMPLES;
         if n < m {
@@ -131,5 +135,23 @@ impl<const D: usize> PolyPredictor<D> {
             result = result * u + coef[k];
         }
         result.is_finite().then_some(result)
+    }
+}
+
+impl<const D: usize> Predictor for PolyPredictor<D> {
+    fn reset(&mut self) {
+        PolyPredictor::reset(self);
+    }
+
+    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+        PolyPredictor::update(self, t, x)
+    }
+
+    fn predict(&self, t: u64) -> Option<f64> {
+        self.predict_at(t)
+    }
+
+    fn state_hash(&self) -> u64 {
+        PolyPredictor::state_hash(self)
     }
 }

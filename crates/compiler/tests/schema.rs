@@ -151,13 +151,20 @@ fn error_unknown_type() {
 }
 
 #[test]
-fn error_unknown_predictor_kind() {
+fn parse_custom_predictor_kind() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
         "predictor: { kind: kalman, window: 4 }",
+        "tolerance: { abs: 0.1 }",
     ]]);
-    assert_error_kind(&yaml, SchemaError::UnknownPredictorKind(String::new()));
+    let field = field(&yaml);
+    let predictor = field.predictor.as_ref().unwrap();
+    assert_eq!(
+        predictor.kind,
+        PredictorKind::Custom(String::from("kalman"))
+    );
+    assert_eq!(predictor.window, Some(4));
 }
 
 #[test]

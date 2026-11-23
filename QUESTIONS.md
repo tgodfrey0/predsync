@@ -62,3 +62,35 @@ The plan requires PyO3/maturin bindings, generated Python message classes/enums,
 Decision: `Encoder.encode` accepts either a field-name dict or a schema-order list; dicts are convenient for hand-written tests, while lists keep the golden-vector replay direct. Decoded Python values use native Python types: bool/int/float/str/list, with enum values surfaced as schema variant names. `EncodeError`/`DecodeError` carry a `kind` string so Python tests can assert the same error classes as JSON vectors (`Malformed`, `BadCrc`, `UnknownMessageId`, `StaleFrame`). `DecodedFrame.fields` preserves validity metadata; `values()` returns the plain value list used by generated `from_values`.
 
 Generated Python classes are pure stdlib `enum.Enum`/`Message` subclasses emitted by `generate_python`; they include `schema_yaml`, `message_index`, and `field_names`, and their `to_values`/`from_values` convert enum objects to/from variant names. The package installs the demo generated module as `predsync.generated` at import time so tests can import it without writing files into site-packages. Wheels are built with `maturin build --release --out dist` and the extension uses `abi3-py310` for CPython >=3.10 compatibility.
+
+## M13: No-alloc path and custom predictors (resolved)
+
+The M13 plan names deliverables but leaves several API/format choices open. User approved defaults with specific constraints; decisions below are locked for implementation.
+
+### M13a: Custom predictor declaration and schema fingerprint
+
+Decision: extend `PredictorKind` with `Custom(String)`. Custom predictor YAML uses `predictor: { kind: <name>, window: ..., params: ..., version: ... }`. `params` is an ordered map of names to numbers; insertion order is preserved (do not key-sort). Custom predictors require `window`. The name must be a valid identifier. The compiler/builder rejects any custom name not registered on `Builder` (`unknown_predictor_name_fails_build`). Fold custom `name`, `window`, `params`, and optional integer `version` into the schema hash/fingerprint so the two ends cannot silently disagree about which model they run; the hash cannot see model code, and `version` lets users bump it when the model changes.
+
+### M13a: Predictor trait and conformance helper
+
+Decision: add an object-safe `Predictor` trait with `reset`, `update(t, x)`, `predict(t)`, and `state_hash`. Implement it for built-ins. Reuse the existing `tests/vectors/predictor_*.json` trace format for `check_predictor(&mut dyn Predictor, trace)`. `conformance_helper_detects_nondeterminism` checks four things: two fresh runs of the same trace give bit-identical predictions and hashes; `reset` returns the predictor to its initial state hash; `predict` called twice in a row does not mutate state; outputs are finite.
+
+### M13c: No-alloc API shape
+
+Decision: do not keep two parallel implementations. Make core encode/decode logic work on caller-provided storage (slices and fixed arrays); existing alloc API (`Value`, `Vec<FieldOut>`, `Plan`, etc.) becomes a thin wrapper over it. Add a differential test asserting alloc and bounded builds produce byte-identical frames. Size no-alloc storage from compile-time constants: `MAX_FIELDS`, schema per-field `max_len`, and maximum predictor window; compiler-generated per-schema types carry them. Use `heapless::Vec<Slot, N>` and `heapless::String<N>` for bounded `Value`, as allowed by M13. Keep the public alloc API unchanged. `core_builds_without_alloc_for_thumbv7em` must build with no `alloc` feature at all (the existing thumb build uses `--no-default-features --features alloc` and does not prove the no-alloc claim).
+
+### M13a/c: Generated PredictorSet enum
+
+Decision: make encoder and decoder generic over `P: Predictor`, replacing the closed `PredictorState` enum. The generated schema-specific enum (built-ins plus registered custom variants) is the no-alloc instance; `Box<dyn Predictor>` from the registry is the alloc instance.
+
+### M13b: Runtime registry
+
+Decision: use an explicit registry object passed at construction, not a global. This keeps it thread-safe and testable; construction fails clearly on an unknown name. Document that callback models are outside the cross-platform bit-exactness guarantee because Python/C float behaviour is the user's responsibility. Offer to run `check_predictor` at registration so nondeterminism is caught early.
+
+### M13d: QEMU determinism stage
+
+Decision: use `qemu-system-arm` with semihosting, on `mps2-an386` with `-cpu cortex-m4`. Build for `thumbv7em-none-eabi` (soft float) because guarantees cover only float behaviour independent of hardware and this keeps results FPU-independent; add eabihf later only if needed. Put the test binary in its own crate outside default workspace members, using `cortex-m-rt` and semihosting. It runs golden vectors, prints a hash of output frames, and Jenkins compares that with the host hash. Expose as `pixi run qemu-determinism`; install `qemu-system-arm` in CI image. Extra dev dependencies are acceptable outside the library. User-mode `qemu-arm` is not suitable for this bare-metal target.
+
+### M13 execution order
+
+Decision: split M13 into four red-first substeps: (a) trait + generic core + `Custom` kind + build.rs support; (b) runtime registry; (c) no-alloc path; (d) QEMU determinism. Steps (b)-(d) depend on (a). Red tests first for each step, with commits in the usual milestone format.

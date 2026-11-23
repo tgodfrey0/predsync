@@ -142,9 +142,15 @@ fn validate_predictor_and_tolerance(
 ) -> Result<(), SchemaError> {
     if let Some(predictor) = &field.predictor
         && field.ty.is_opaque()
-        && predictor.kind != PredictorKind::HoldLast
+        && !matches!(predictor.kind, PredictorKind::HoldLast)
     {
         return Err(SchemaError::PredictorNotAllowedForType(index));
+    }
+    if let Some(predictor) = &field.predictor
+        && matches!(predictor.kind, PredictorKind::Custom(_))
+        && predictor.window.is_none()
+    {
+        return Err(SchemaError::MissingPredictorParam(String::from("window")));
     }
 
     if let Some(predictor) = &field.predictor {

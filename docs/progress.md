@@ -101,3 +101,7 @@
 - Packaging/CI: `pixi.toml` adds `pip`, `python-build` (`maturin develop`), `python-tests`, and `python-wheel` (`maturin build --release --out dist`); `python-tests` is included in `pixi run check`/`ci`. Jenkins adds `python-bindings` and `wheels` stages.
 - Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (208 tests including 3 Python codegen tests and 0 Rust tests in `predsync-py`), 4 Python binding tests, 21 Python vector replays, 19 Python reference self-tests, three `thumbv7em-none-eabihf` builds, `pixi run tests`, `pixi run check`, and `pixi run ci` all pass.
 - Deferred: no-alloc mode and custom predictors (M13), fuzzing (M14).
+
+## M13. No-alloc path and custom predictors (in progress)
+
+- M13a (red): started. Locked decisions recorded in `QUESTIONS.md`. Writing red tests first for predictor trait/conformance, custom predictor schema/build plumbing, and builder unknown-name rejection.

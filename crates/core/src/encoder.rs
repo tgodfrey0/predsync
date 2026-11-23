@@ -206,16 +206,20 @@ pub(crate) enum PredictorState {
     Cubic(CubicPredictor),
     HoldLast(HoldLastPredictor),
     Opaque(OpaqueHoldLast),
+    #[cfg(feature = "alloc")]
+    Custom(alloc::boxed::Box<dyn crate::predictor::Predictor>),
 }
 
 impl PredictorState {
     pub(crate) fn predict_numeric(&self, t: u64) -> Option<f64> {
         match self {
-            Self::Linear(predictor) => predictor.predict(t),
-            Self::Quadratic(predictor) => predictor.predict(t),
-            Self::Cubic(predictor) => predictor.predict(t),
-            Self::HoldLast(predictor) => predictor.predict(t),
+            Self::Linear(predictor) => crate::predictor::Predictor::predict(predictor, t),
+            Self::Quadratic(predictor) => crate::predictor::Predictor::predict(predictor, t),
+            Self::Cubic(predictor) => crate::predictor::Predictor::predict(predictor, t),
+            Self::HoldLast(predictor) => crate::predictor::Predictor::predict(predictor, t),
             Self::Opaque(_) => None,
+            #[cfg(feature = "alloc")]
+            Self::Custom(predictor) => predictor.predict(t),
         }
     }
 
@@ -229,17 +233,21 @@ impl PredictorState {
     pub(crate) fn matches_opaque(&self, value: &Value) -> bool {
         match self {
             Self::Opaque(predictor) => predictor.matches(value),
+            #[cfg(feature = "alloc")]
+            Self::Custom(_) => false,
             _ => false,
         }
     }
 
     pub(crate) fn update_numeric(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
         match self {
-            Self::Linear(predictor) => predictor.update(t, x),
-            Self::Quadratic(predictor) => predictor.update(t, x),
-            Self::Cubic(predictor) => predictor.update(t, x),
-            Self::HoldLast(predictor) => predictor.update(t, x),
+            Self::Linear(predictor) => crate::predictor::Predictor::update(predictor, t, x),
+            Self::Quadratic(predictor) => crate::predictor::Predictor::update(predictor, t, x),
+            Self::Cubic(predictor) => crate::predictor::Predictor::update(predictor, t, x),
+            Self::HoldLast(predictor) => crate::predictor::Predictor::update(predictor, t, x),
             Self::Opaque(_) => Ok(()),
+            #[cfg(feature = "alloc")]
+            Self::Custom(predictor) => predictor.update(t, x),
         }
     }
 
@@ -251,22 +259,44 @@ impl PredictorState {
 
     pub(crate) fn reset(&mut self) {
         match self {
-            Self::Linear(predictor) => predictor.reset(),
-            Self::Quadratic(predictor) => predictor.reset(),
-            Self::Cubic(predictor) => predictor.reset(),
-            Self::HoldLast(predictor) => predictor.reset(),
+            Self::Linear(predictor) => crate::predictor::Predictor::reset(predictor),
+            Self::Quadratic(predictor) => crate::predictor::Predictor::reset(predictor),
+            Self::Cubic(predictor) => crate::predictor::Predictor::reset(predictor),
+            Self::HoldLast(predictor) => crate::predictor::Predictor::reset(predictor),
             Self::Opaque(predictor) => predictor.reset(),
+            #[cfg(feature = "alloc")]
+            Self::Custom(predictor) => predictor.reset(),
         }
     }
 
     pub(crate) fn state_hash(&self) -> u64 {
         match self {
-            Self::Linear(predictor) => predictor.state_hash(),
-            Self::Quadratic(predictor) => predictor.state_hash(),
-            Self::Cubic(predictor) => predictor.state_hash(),
-            Self::HoldLast(predictor) => predictor.state_hash(),
+            Self::Linear(predictor) => crate::predictor::Predictor::state_hash(predictor),
+            Self::Quadratic(predictor) => crate::predictor::Predictor::state_hash(predictor),
+            Self::Cubic(predictor) => crate::predictor::Predictor::state_hash(predictor),
+            Self::HoldLast(predictor) => crate::predictor::Predictor::state_hash(predictor),
             Self::Opaque(predictor) => predictor.state_hash(),
+            #[cfg(feature = "alloc")]
+            Self::Custom(predictor) => predictor.state_hash(),
         }
+    }
+}
+
+impl crate::predictor::Predictor for PredictorState {
+    fn reset(&mut self) {
+        PredictorState::reset(self);
+    }
+
+    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+        self.update_numeric(t, x)
+    }
+
+    fn predict(&self, t: u64) -> Option<f64> {
+        PredictorState::predict_numeric(self, t)
+    }
+
+    fn state_hash(&self) -> u64 {
+        PredictorState::state_hash(self)
     }
 }
 
@@ -404,7 +434,10 @@ impl Encoder {
                 presence.push(Presence::Reset);
                 resets_left -= 1;
             } else {
-                let good = self.prediction_good(slot, field, &finals[slot.field_index], t);
+                let field_info = &self.fields[slot.field_index];
+                let final_value = &finals[slot.field_index];
+                let good =
+                    Self::prediction_good_static(&self.message, slot, field_info, final_value, t);
                 presence.push(if good {
                     if refresh_due {
                         Presence::Refresh
@@ -556,8 +589,8 @@ impl Encoder {
         self.predictors.iter().map(|slot| slot.state.state_hash())
     }
 
-    fn prediction_good(
-        &self,
+    fn prediction_good_static(
+        message: &MessageSchema,
         slot: &PredictorSlot,
         field: &FieldInfo,
         final_value: &FinalValue,
@@ -566,7 +599,7 @@ impl Encoder {
         if field.kind.is_opaque() {
             return slot
                 .state
-                .matches_opaque(&final_value.as_value(&self.message.fields[slot.field_index].ty));
+                .matches_opaque(&final_value.as_value(&message.fields[slot.field_index].ty));
         }
         let Some(guess) = slot.state.predict_numeric(t) else {
             return false;
@@ -784,7 +817,7 @@ pub(crate) fn make_predictor(
         return Ok(PredictorState::Opaque(OpaqueHoldLast::new()));
     }
     let window = predictor.window.unwrap_or(1) as usize;
-    match predictor.kind {
+    match &predictor.kind {
         predsync_schema::PredictorKind::Linear => {
             Ok(PredictorState::Linear(LinearPredictor::new(window)))
         }
@@ -797,6 +830,9 @@ pub(crate) fn make_predictor(
         predsync_schema::PredictorKind::HoldLast => {
             Ok(PredictorState::HoldLast(HoldLastPredictor::new(window)))
         }
+        predsync_schema::PredictorKind::Custom(name) => Err(ConfigError::InvalidSchema(
+            alloc::format!("custom predictor {name} requires a registry or generated PredictorSet"),
+        )),
     }
 }
 

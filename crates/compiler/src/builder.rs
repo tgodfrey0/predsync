@@ -11,7 +11,7 @@ use predsync_schema::SchemaError;
 
 use crate::{
     check::{CheckError, check_sets, yaml_files},
-    codegen::{CodegenError, generate_rust},
+    codegen::{CodegenError, generate_rust_with_options},
     parse_schema,
 };
 
@@ -19,6 +19,7 @@ use crate::{
 #[derive(Debug, Default)]
 pub struct Builder {
     sets: Vec<PathBuf>,
+    custom_predictors: std::collections::BTreeMap<String, String>,
 }
 
 /// A failure while checking schemas or writing generated code.
@@ -39,6 +40,12 @@ impl Builder {
     /// Add a schema set, either a YAML file or a directory of YAML files.
     pub fn set(mut self, path: impl Into<PathBuf>) -> Self {
         self.sets.push(path.into());
+        self
+    }
+
+    /// Register a custom predictor implementation path for code generation.
+    pub fn custom_predictor(mut self, name: impl Into<String>, path: impl Into<String>) -> Self {
+        self.custom_predictors.insert(name.into(), path.into());
         self
     }
 
@@ -73,7 +80,26 @@ impl Builder {
                     path: file.clone(),
                     error,
                 })?;
-                source.push_str(&generate_rust(&parsed.set)?);
+                for message in &parsed.set.messages {
+                    for field in &message.fields {
+                        if let Some(spec) = &field.predictor {
+                            if let predsync_schema::PredictorKind::Custom(name) = &spec.kind {
+                                if !self.custom_predictors.contains_key(name) {
+                                    return Err(BuildError::Parse {
+                                        path: file.clone(),
+                                        error: predsync_schema::SchemaError::UnknownPredictorKind(
+                                            name.clone(),
+                                        ),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                source.push_str(&generate_rust_with_options(
+                    &parsed.set,
+                    &self.custom_predictors,
+                )?);
             }
         }
 

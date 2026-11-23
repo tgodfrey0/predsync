@@ -1,6 +1,6 @@
 //! Hold-last predictors for numeric and opaque fields.
 
-use super::PredictorError;
+use super::{Predictor, PredictorError};
 use crate::Value;
 use crate::hash::{FNV1A64_OFFSET, fnv1a64_update, state_hash};
 use alloc::vec::Vec;
@@ -48,6 +48,24 @@ impl HoldLastPredictor {
 
     pub fn predict(&self, _t: u64) -> Option<f64> {
         self.samples.last().map(|&(_, x)| x)
+    }
+}
+
+impl Predictor for HoldLastPredictor {
+    fn reset(&mut self) {
+        HoldLastPredictor::reset(self);
+    }
+
+    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+        HoldLastPredictor::update(self, t, x)
+    }
+
+    fn predict(&self, _t: u64) -> Option<f64> {
+        HoldLastPredictor::predict(self, _t)
+    }
+
+    fn state_hash(&self) -> u64 {
+        HoldLastPredictor::state_hash(self)
     }
 }
 

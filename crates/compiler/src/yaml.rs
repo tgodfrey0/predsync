@@ -345,13 +345,19 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
     let mapping = value
         .as_mapping()
         .ok_or_else(|| SchemaError::Unsupported("predictor must be a mapping".into()))?;
-    reject_keys(mapping, &["kind", "window"])?;
-    let kind = match required_string(mapping, "kind")?.as_str() {
+    reject_keys(mapping, &["kind", "window", "params", "version"])?;
+    let kind_name = required_string(mapping, "kind")?;
+    let kind = match kind_name.as_str() {
         "linear" => PredictorKind::Linear,
         "quadratic" => PredictorKind::Quadratic,
         "cubic" => PredictorKind::Cubic,
         "hold_last" => PredictorKind::HoldLast,
-        other => return Err(SchemaError::UnknownPredictorKind(String::from(other))),
+        other => {
+            if !is_identifier(other) {
+                return Err(SchemaError::InvalidIdentifier(String::from(other)));
+            }
+            PredictorKind::Custom(String::from(other))
+        }
     };
     let window = match get(mapping, "window") {
         None | Some(Yaml::Null) => None,
@@ -368,7 +374,65 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
             )
         }
     };
-    Ok(PredictorSpec { kind, window })
+    let params = match get(mapping, "params") {
+        None | Some(Yaml::Null) => Vec::new(),
+        Some(Yaml::Mapping(params)) => parse_predictor_params(params)?,
+        Some(_) => {
+            return Err(SchemaError::Unsupported(
+                "predictor params must be a mapping".into(),
+            ));
+        }
+    };
+    let version = match get(mapping, "version") {
+        None | Some(Yaml::Null) => None,
+        Some(value) => Some(as_u64(value, "version")?),
+    };
+    if !kind.is_custom() && (!params.is_empty() || version.is_some()) {
+        return Err(SchemaError::Unsupported(
+            "params and version are only valid for custom predictors".into(),
+        ));
+    }
+    if kind.is_custom() && window.is_none() {
+        return Err(SchemaError::MissingPredictorParam(String::from("window")));
+    }
+    Ok(PredictorSpec {
+        kind,
+        window,
+        params,
+        version,
+    })
+}
+
+fn parse_predictor_params(
+    mapping: &Mapping,
+) -> Result<Vec<(String, predsync_schema::PredictorParamValue)>, SchemaError> {
+    let mut params = Vec::with_capacity(mapping.len());
+    for (key, value) in mapping {
+        let Some(key) = key.as_str() else {
+            return Err(SchemaError::Unsupported(
+                "predictor param name must be a string".into(),
+            ));
+        };
+        if !is_identifier(key) {
+            return Err(SchemaError::InvalidIdentifier(String::from(key)));
+        }
+        let parsed = if let Some(v) = value.as_i64() {
+            predsync_schema::PredictorParamValue::Int(v)
+        } else if let Some(v) = value.as_u64() {
+            let v = i64::try_from(v).map_err(|_| {
+                SchemaError::Unsupported("predictor param integer is too large".into())
+            })?;
+            predsync_schema::PredictorParamValue::Int(v)
+        } else if let Some(v) = value.as_f64() {
+            predsync_schema::PredictorParamValue::Float(v)
+        } else {
+            return Err(SchemaError::Unsupported(format!(
+                "predictor param {key} must be a number"
+            )));
+        };
+        params.push((String::from(key), parsed));
+    }
+    Ok(params)
 }
 
 fn parse_tolerance(value: &Yaml) -> Result<ToleranceSpec, SchemaError> {

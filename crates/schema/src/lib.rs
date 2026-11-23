@@ -37,6 +37,68 @@ impl SchemaSet {
     pub fn id_byte_present(&self) -> bool {
         self.messages.len() > 1
     }
+
+    /// A deterministic fingerprint of custom predictor declarations.
+    ///
+    /// It includes custom name, window, ordered params and version so both ends
+    /// cannot silently disagree about which model they run.
+    pub fn predictor_fingerprint(&self) -> u64 {
+        fn write_u64(hash: &mut u64, value: u64) {
+            for byte in value.to_le_bytes() {
+                *hash ^= u64::from(byte);
+                *hash = hash.wrapping_mul(0x100000001b3);
+            }
+        }
+        fn write_bytes(hash: &mut u64, bytes: &[u8]) {
+            write_u64(hash, bytes.len() as u64);
+            for byte in bytes {
+                *hash ^= u64::from(*byte);
+                *hash = hash.wrapping_mul(0x100000001b3);
+            }
+        }
+        let mut hash = 0xcbf29ce484222325u64;
+        for message in &self.messages {
+            write_bytes(&mut hash, message.qualified_name().as_bytes());
+            for field in &message.fields {
+                if let Some(spec) = &field.predictor {
+                    write_bytes(&mut hash, field.name.as_bytes());
+                    match &spec.kind {
+                        PredictorKind::Custom(name) => {
+                            write_bytes(&mut hash, b"custom");
+                            write_bytes(&mut hash, name.as_bytes());
+                        }
+                        PredictorKind::Linear => write_bytes(&mut hash, b"linear"),
+                        PredictorKind::Quadratic => write_bytes(&mut hash, b"quadratic"),
+                        PredictorKind::Cubic => write_bytes(&mut hash, b"cubic"),
+                        PredictorKind::HoldLast => write_bytes(&mut hash, b"hold_last"),
+                    }
+                    write_u64(&mut hash, spec.window.map(u64::from).unwrap_or(u64::MAX));
+                    write_u64(&mut hash, spec.params.len() as u64);
+                    for (name, value) in &spec.params {
+                        write_bytes(&mut hash, name.as_bytes());
+                        match value {
+                            PredictorParamValue::Int(v) => {
+                                write_bytes(&mut hash, b"i");
+                                write_u64(&mut hash, *v as u64);
+                            }
+                            PredictorParamValue::Float(v) => {
+                                write_bytes(&mut hash, b"f");
+                                write_u64(&mut hash, v.to_bits());
+                            }
+                        }
+                    }
+                    match spec.version {
+                        Some(version) => {
+                            write_bytes(&mut hash, b"v");
+                            write_u64(&mut hash, version);
+                        }
+                        None => write_bytes(&mut hash, b"none"),
+                    }
+                }
+            }
+        }
+        hash
+    }
 }
 
 /// One message type in a schema set.
@@ -162,36 +224,56 @@ impl ScalarType {
     }
 }
 
+/// A numeric parameter value for a custom predictor.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PredictorParamValue {
+    Int(i64),
+    Float(f64),
+}
+
+impl Eq for PredictorParamValue {}
+
 /// Predictor configuration declared inline on a field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PredictorSpec {
     pub kind: PredictorKind,
     pub window: Option<u8>,
+    /// Ordered custom-predictor parameters; insertion order is preserved.
+    pub params: Vec<(String, PredictorParamValue)>,
+    /// Optional custom-predictor version, folded into schema fingerprint.
+    pub version: Option<u64>,
 }
 
-/// The four built-in predictor kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Predictor kinds supported by the schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PredictorKind {
     Linear,
     Quadratic,
     Cubic,
     HoldLast,
+    Custom(String),
 }
 
 impl PredictorKind {
     /// Minimum window samples required before this predictor can predict.
-    pub const fn min_samples(self) -> u8 {
+    pub const fn min_samples(&self) -> u8 {
         match self {
             Self::Linear => 2,
             Self::Quadratic => 3,
             Self::Cubic => 4,
             Self::HoldLast => 1,
+            Self::Custom(_) => 1,
         }
     }
 
     /// Whether this predictor needs a `window` parameter.
-    pub const fn needs_window(self) -> bool {
+    pub const fn needs_window(&self) -> bool {
         !matches!(self, Self::HoldLast)
+    }
+
+    /// Whether this is a user-registered custom predictor.
+    pub fn is_custom(&self) -> bool {
+        matches!(self, Self::Custom(_))
     }
 }
 

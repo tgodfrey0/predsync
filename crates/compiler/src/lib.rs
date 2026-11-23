@@ -9,11 +9,11 @@ pub mod yaml;
 
 pub use builder::Builder;
 pub use c_codegen::{GeneratedC, generate_c};
-pub use codegen::{CodegenError, generate_python, generate_rust};
+pub use codegen::{CodegenError, generate_python, generate_rust, generate_rust_with_options};
 pub use predsync_schema::{
-    EnumDef, FieldSchema, FieldType, MessageSchema, ParsedSchema, PredictorKind, PredictorSpec,
-    ScalarType, SchemaError, SchemaSet, SyncDefaults, ToleranceMode, ToleranceSpec, Warning,
-    WarningKind,
+    EnumDef, FieldSchema, FieldType, MessageSchema, ParsedSchema, PredictorKind,
+    PredictorParamValue, PredictorSpec, ScalarType, SchemaError, SchemaSet, SyncDefaults,
+    ToleranceMode, ToleranceSpec, Warning, WarningKind,
 };
 pub use yaml::parse_schema;
 

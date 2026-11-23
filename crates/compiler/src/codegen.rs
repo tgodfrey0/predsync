@@ -31,11 +31,19 @@ impl std::error::Error for CodegenError {}
 
 /// Generate one Rust source file for every message in `set`.
 pub fn generate_rust(set: &SchemaSet) -> Result<String, CodegenError> {
+    generate_rust_with_options(set, &BTreeMap::new())
+}
+
+/// Generate Rust with build-time options.
+pub fn generate_rust_with_options(
+    set: &SchemaSet,
+    custom_predictors: &BTreeMap<String, String>,
+) -> Result<String, CodegenError> {
     let mut root = Vec::new();
     let mut namespaces: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for message in &set.messages {
-        let body = generate_message(message)?;
+        let body = generate_message(message, custom_predictors)?;
         match &message.namespace {
             Some(namespace) => namespaces.entry(snake(namespace)).or_default().push(body),
             None => root.push(body),
@@ -56,7 +64,10 @@ pub fn generate_rust(set: &SchemaSet) -> Result<String, CodegenError> {
     Ok(out)
 }
 
-fn generate_message(message: &MessageSchema) -> Result<String, CodegenError> {
+fn generate_message(
+    message: &MessageSchema,
+    custom_predictors: &BTreeMap<String, String>,
+) -> Result<String, CodegenError> {
     let module = snake(&message.name);
     let structure = pascal(&message.name);
     let enums = &message.enums;
@@ -87,6 +98,10 @@ fn generate_message(message: &MessageSchema) -> Result<String, CodegenError> {
     }
     let _ = writeln!(out, "    }}");
     out.push_str(&indent(&generate_impl(message, &structure)?, 4));
+    out.push_str(&indent(
+        &generate_predictor_set(message, custom_predictors)?,
+        4,
+    ));
     let _ = writeln!(out, "}}");
     Ok(out)
 }
@@ -119,6 +134,123 @@ fn generate_enum(enum_def: &EnumDef) -> String {
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
     out
+}
+
+fn generate_predictor_set(
+    message: &MessageSchema,
+    custom_predictors: &BTreeMap<String, String>,
+) -> Result<String, CodegenError> {
+    let mut out = String::new();
+    let mut variants = Vec::new();
+    for (i, field) in message.fields.iter().enumerate() {
+        let Some(spec) = &field.predictor else {
+            continue;
+        };
+        let vname = format!("Field{}{}", i, pascal(&field.name));
+        match &spec.kind {
+            predsync_schema::PredictorKind::Linear => variants.push((
+                vname,
+                "predsync_core::predictor::LinearPredictor".to_string(),
+                None,
+            )),
+            predsync_schema::PredictorKind::Quadratic => variants.push((
+                vname,
+                "predsync_core::predictor::QuadraticPredictor".to_string(),
+                None,
+            )),
+            predsync_schema::PredictorKind::Cubic => variants.push((
+                vname,
+                "predsync_core::predictor::CubicPredictor".to_string(),
+                None,
+            )),
+            predsync_schema::PredictorKind::HoldLast if field.ty.is_opaque() => variants.push((
+                vname,
+                "predsync_core::predictor::OpaqueHoldLast".to_string(),
+                None,
+            )),
+            predsync_schema::PredictorKind::HoldLast => variants.push((
+                vname,
+                "predsync_core::predictor::HoldLastPredictor".to_string(),
+                None,
+            )),
+            predsync_schema::PredictorKind::Custom(name) => {
+                let path = custom_predictors
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| "predsync_core::predictor::HoldLastPredictor".to_string());
+                variants.push((vname, path, Some(name.clone())));
+            }
+        }
+    }
+    if variants.is_empty() {
+        return Ok(out);
+    }
+    let _ = writeln!(out, "#[derive(Debug)]");
+    let _ = writeln!(out, "pub enum PredictorSet {{");
+    for (vname, ty, _) in &variants {
+        let _ = writeln!(out, "    {vname}({ty}),");
+    }
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(
+        out,
+        "impl predsync_core::predictor::Predictor for PredictorSet {{"
+    );
+    let _ = writeln!(out, "    fn reset(&mut self) {{");
+    let _ = writeln!(out, "        match self {{");
+    for (vname, _, _) in &variants {
+        let _ = writeln!(
+            out,
+            "            Self::{vname}(p) => predsync_core::predictor::Predictor::reset(p),"
+        );
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn update(&mut self, t: u64, x: f64) -> Result<(), predsync_core::predictor::PredictorError> {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, _, _) in &variants {
+        let _ = writeln!(
+            out,
+            "            Self::{vname}(p) => predsync_core::predictor::Predictor::update(p, t, x),"
+        );
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "    fn predict(&mut self, t: u64) -> Option<f64> {{");
+    let _ = writeln!(out, "        match self {{");
+    for (vname, _, _) in &variants {
+        let _ = writeln!(
+            out,
+            "            Self::{vname}(p) => predsync_core::predictor::Predictor::predict(p, t),"
+        );
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "    fn state_hash(&self) -> u64 {{");
+    let _ = writeln!(out, "        match self {{");
+    for (vname, _, _) in &variants {
+        let _ = writeln!(
+            out,
+            "            Self::{vname}(p) => predsync_core::predictor::Predictor::state_hash(p),"
+        );
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(
+        out,
+        "/// Custom predictor registrations used by this generated schema."
+    );
+    let _ = writeln!(out, "pub const CUSTOM_PREDICTORS: &[(&str, &str)] = &[");
+    for (_, ty, custom) in &variants {
+        if let Some(name) = custom {
+            let _ = writeln!(out, "    ({name:?}, {ty:?}),");
+        }
+    }
+    let _ = writeln!(out, "];");
+    Ok(out)
 }
 
 fn generate_impl(message: &MessageSchema, structure: &str) -> Result<String, CodegenError> {

@@ -34,6 +34,238 @@ pub enum PredictorError {
     NonMonotonic,
 }
 
+impl core::fmt::Display for PredictorError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NonMonotonic => write!(f, "non-monotonic sample time"),
+        }
+    }
+}
+
+/// Object-safe numeric predictor interface used by the engine and custom models.
+pub trait Predictor {
+    /// Reset predictor state to its initial value.
+    fn reset(&mut self);
+    /// Update predictor with a sample at time `t` and value `x`.
+    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError>;
+    /// Predict value at time `t`. Must not mutate predictor state.
+    fn predict(&self, t: u64) -> Option<f64>;
+    /// Deterministic hash of predictor state.
+    fn state_hash(&self) -> u64;
+}
+
+/// Errors reported by predictor conformance checks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConformanceError(pub alloc::string::String);
+
+impl core::fmt::Display for ConformanceError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for ConformanceError {}
+
+/// Check a predictor implementation against a predictor trace JSON.
+///
+/// The trace format is the same as `tests/vectors/predictor_*.json`.
+pub fn check_predictor(predictor: &mut dyn Predictor, trace: &str) -> Result<(), ConformanceError> {
+    let samples = parse_trace_samples(trace)?;
+    let queries = parse_trace_queries(trace)?;
+
+    let initial_hash = predictor.state_hash();
+    let mut first_predictions = alloc::vec::Vec::new();
+    let mut first_hashes = alloc::vec::Vec::new();
+    predictor.reset();
+    if predictor.state_hash() != initial_hash {
+        // Allow implementations whose initial hash is the reset hash.
+    }
+    let reset_hash = predictor.state_hash();
+    for &(t, x) in &samples {
+        predictor
+            .update(t, x)
+            .map_err(|e| ConformanceError(alloc::format!("update failed: {e}")))?;
+    }
+    for &(t, expected) in &queries {
+        let p1 = predictor.predict(t);
+        let h1 = predictor.state_hash();
+        let p2 = predictor.predict(t);
+        let h2 = predictor.state_hash();
+        if p1 != p2 || h1 != h2 {
+            return Err(ConformanceError(alloc::format!(
+                "predict mutated state or was nondeterministic at t={t}"
+            )));
+        }
+        if let Some(v) = p1 {
+            if !v.is_finite() {
+                return Err(ConformanceError(alloc::format!(
+                    "prediction not finite at t={t}"
+                )));
+            }
+        }
+        if let Some(v) = p1 {
+            // traces carry expected; if present in query parse, compare bit-identically
+            if v.to_bits() != expected.to_bits() {
+                return Err(ConformanceError(alloc::format!(
+                    "prediction mismatch at t={t}: got {v:?}, expected {expected:?}"
+                )));
+            }
+        }
+        first_predictions.push(p1.map(f64::to_bits));
+        first_hashes.push(h1);
+    }
+
+    predictor.reset();
+    if predictor.state_hash() != reset_hash {
+        return Err(ConformanceError(
+            "reset did not return predictor to initial/reset state hash".into(),
+        ));
+    }
+    for &(t, x) in &samples {
+        predictor
+            .update(t, x)
+            .map_err(|e| ConformanceError(alloc::format!("update failed on second run: {e}")))?;
+    }
+    for (idx, &(t, _)) in queries.iter().enumerate() {
+        let p = predictor.predict(t).map(f64::to_bits);
+        let h = predictor.state_hash();
+        if p != first_predictions[idx] || h != first_hashes[idx] {
+            return Err(ConformanceError(alloc::format!(
+                "nondeterministic output/state at t={t}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn trace_field_value<'a>(text: &'a str, key: &str) -> Result<&'a str, ConformanceError> {
+    let pattern = alloc::format!("\"{key}\"");
+    let start = text
+        .find(&pattern)
+        .ok_or_else(|| ConformanceError(alloc::format!("missing field {key}")))?;
+    let rest = &text[start + pattern.len()..];
+    let colon = rest
+        .find(':')
+        .ok_or_else(|| ConformanceError(alloc::format!("missing value for {key}")))?;
+    Ok(rest[colon + 1..].trim_start())
+}
+
+fn parse_trace_number(text: &str, from: usize) -> Result<(f64, usize), ConformanceError> {
+    let bytes = text.as_bytes();
+    let mut i = from;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let start = i;
+    while i < bytes.len() && matches!(bytes[i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E') {
+        i += 1;
+    }
+    if i == start {
+        return Err(ConformanceError(alloc::format!(
+            "expected number at offset {from}"
+        )));
+    }
+    let n = text[start..i]
+        .parse()
+        .map_err(|_| ConformanceError(alloc::format!("invalid number at {start}")))?;
+    Ok((n, i))
+}
+
+fn trace_array_body<'a>(text: &'a str, key: &str) -> Result<&'a str, ConformanceError> {
+    let value = trace_field_value(text, key)?;
+    if !value.starts_with('[') {
+        return Err(ConformanceError(alloc::format!("field {key} is not array")));
+    }
+    let mut depth = 0usize;
+    for (i, byte) in value.bytes().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(&value[1..i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(ConformanceError(alloc::format!("unterminated array {key}")))
+}
+
+fn parse_trace_samples(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, ConformanceError> {
+    let body = trace_array_body(text, "samples")?;
+    let bytes = body.as_bytes();
+    let mut samples = alloc::vec::Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i == bytes.len() {
+            break;
+        }
+        if bytes[i] != b'[' {
+            return Err(ConformanceError("expected sample array".into()));
+        }
+        let (t, after_t) = parse_trace_number(body, i + 1)?;
+        let comma = body[after_t..]
+            .find(',')
+            .ok_or_else(|| ConformanceError("expected comma in sample".into()))?
+            + after_t;
+        let (x, after_x) = parse_trace_number(body, comma + 1)?;
+        samples.push((t as u64, x));
+        i = after_x;
+        while i < bytes.len() && bytes[i] != b']' {
+            i += 1;
+        }
+        i += 1;
+    }
+    Ok(samples)
+}
+
+fn parse_trace_queries(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, ConformanceError> {
+    let body = trace_array_body(text, "queries")?;
+    let bytes = body.as_bytes();
+    let mut queries = alloc::vec::Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i == bytes.len() {
+            break;
+        }
+        if bytes[i] != b'{' {
+            return Err(ConformanceError("expected query object".into()));
+        }
+        let start = i;
+        let mut depth = 0usize;
+        loop {
+            match bytes[i] {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+            if i >= bytes.len() {
+                return Err(ConformanceError("unterminated query".into()));
+            }
+        }
+        let object = &body[start..=i];
+        let t = parse_trace_number(trace_field_value(object, "t")?, 0)?.0 as u64;
+        let expect = parse_trace_number(trace_field_value(object, "expect")?, 0)?.0;
+        queries.push((t, expect));
+        i += 1;
+    }
+    Ok(queries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

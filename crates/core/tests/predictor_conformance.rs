@@ -19,30 +19,32 @@ fn conformance_helper_detects_nondeterminism() {
 
     // Bad impl: predict mutates state and is not deterministic/stable.
     struct BadPredictor {
-        calls: u64,
+        calls: std::cell::Cell<u64>,
     }
     impl Predictor for BadPredictor {
         fn reset(&mut self) {
-            self.calls = 0;
+            self.calls.set(0);
         }
         fn update(
             &mut self,
             _t: u64,
             _x: f64,
         ) -> Result<(), predsync_core::predictor::PredictorError> {
-            self.calls += 1;
+            self.calls.set(self.calls.get() + 1);
             Ok(())
         }
-        fn predict(&mut self, t: u64) -> Option<f64> {
-            self.calls += 1;
-            Some(t as f64 + self.calls as f64)
+        fn predict(&self, t: u64) -> Option<f64> {
+            self.calls.set(self.calls.get() + 1);
+            Some(t as f64 + self.calls.get() as f64)
         }
         fn state_hash(&self) -> u64 {
-            self.calls
+            self.calls.get()
         }
     }
 
-    let mut bad = BadPredictor { calls: 0 };
+    let mut bad = BadPredictor {
+        calls: std::cell::Cell::new(0),
+    };
     let err = check_predictor(&mut bad, &trace).unwrap_err();
     let msg = err.to_string().to_lowercase();
     assert!(
