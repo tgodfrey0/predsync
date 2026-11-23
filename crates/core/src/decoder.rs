@@ -520,7 +520,7 @@ fn read_final(
             Ok(FinalValue::Str(String::from(text)))
         }
         FieldKind::List => {
-            let child = field.element.as_ref().ok_or(DecodeError::Malformed)?;
+            let child = field.element.ok_or(DecodeError::Malformed)?;
             let length = read_length(
                 frame,
                 bit_pos,
@@ -530,7 +530,7 @@ fn read_final(
             )?;
             let mut items = Vec::with_capacity(length);
             for _ in 0..length {
-                items.push(read_scalar(frame, bit_pos, message, child, limit_bits)?);
+                items.push(read_scalar_desc(frame, bit_pos, &child, limit_bits)?);
             }
             Ok(FinalValue::List(items))
         }
@@ -562,62 +562,38 @@ fn read_length(
     Ok(length)
 }
 
-fn read_scalar(
-    frame: &[u8],
-    bit_pos: &mut usize,
-    message: &MessageSchema,
-    field: &FieldInfo,
-    limit_bits: usize,
-) -> Result<FinalValue, DecodeError> {
-    let width = field.width;
-    if width > 64 || *bit_pos + usize::from(width) > limit_bits {
-        return Err(DecodeError::Malformed);
-    }
+fn read_scalar(frame: &[u8], bit_pos: &mut usize, _message: &MessageSchema, field: &FieldInfo, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+    read_scalar_raw(frame, bit_pos, field.kind, field.width, field.quant.as_ref(), field.slot_ty, field.enum_variants, limit_bits)
+}
+fn read_scalar_desc(frame: &[u8], bit_pos: &mut usize, field: &crate::encoder::ScalarDesc, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+    read_scalar_raw(frame, bit_pos, field.kind, field.width, field.quant.as_ref(), field.slot_ty, field.enum_variants, limit_bits)
+}
+fn read_scalar_raw(frame: &[u8], bit_pos: &mut usize, kind: FieldKind, width: u8, quant: Option<&crate::quant::QuantSpec>, slot_ty: Option<SlotScalar>, enum_variants_count: u16, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+    if width > 64 || *bit_pos + usize::from(width) > limit_bits { return Err(DecodeError::Malformed); }
     let raw = read_bits(frame, *bit_pos, width).map_err(|_| DecodeError::Malformed)?;
     *bit_pos += usize::from(width);
-    match field.kind {
+    match kind {
         FieldKind::Bool => Ok(FinalValue::Bool(raw == 1)),
         FieldKind::Enum => {
-            let Some(SchemaScalar::Enum(name)) = field.scalar_ty.as_ref() else {
-                return Err(DecodeError::Malformed);
-            };
-            let variants = enum_variants(message, name).ok_or(DecodeError::Malformed)?;
-            if raw as usize >= variants.len() {
-                return Err(DecodeError::Malformed);
-            }
+            if raw as usize >= enum_variants_count as usize { return Err(DecodeError::Malformed); }
             Ok(FinalValue::Enum(raw))
         }
         FieldKind::Numeric => {
-            let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
-            let value = if let Some(quantisation) = field.quant.as_ref() {
+            let slot_ty = slot_ty.ok_or(DecodeError::Malformed)?;
+            if let Some(quantisation) = quant {
                 let q = if quantisation.range.is_some() {
                     let (low, _) = quant_bounds(quantisation).ok_or(DecodeError::Malformed)?;
                     low.checked_add(raw as i64).ok_or(DecodeError::Malformed)?
-                } else {
-                    sign_extend(raw, width)
-                };
-                return Ok(FinalValue::Numeric(NumericFinal {
-                    value: quantised_value(q, quantisation, slot_ty),
-                    q: Some(q),
-                    saturated: false,
-                }));
-            } else {
-                match slot_ty {
-                    SlotScalar::F32 => {
-                        finalise_value(f32::from_bits(raw as u32) as f64, SlotScalar::F32)
-                    }
-                    SlotScalar::F64 => finalise_value(f64::from_bits(raw), SlotScalar::F64),
-                    SlotScalar::I8 | SlotScalar::I16 | SlotScalar::I32 | SlotScalar::I64 => {
-                        finalise_value(sign_extend(raw, width) as f64, slot_ty)
-                    }
-                    _ => finalise_value(raw as f64, slot_ty),
-                }
+                } else { sign_extend(raw, width) };
+                return Ok(FinalValue::Numeric(NumericFinal { value: quantised_value(q, quantisation, slot_ty), q: Some(q), saturated: false }));
+            }
+            let value = match slot_ty {
+                SlotScalar::F32 => finalise_value(f32::from_bits(raw as u32) as f64, SlotScalar::F32),
+                SlotScalar::F64 => finalise_value(f64::from_bits(raw), SlotScalar::F64),
+                SlotScalar::I8 | SlotScalar::I16 | SlotScalar::I32 | SlotScalar::I64 => finalise_value(sign_extend(raw, width) as f64, slot_ty),
+                _ => finalise_value(raw as f64, slot_ty),
             };
-            Ok(FinalValue::Numeric(NumericFinal {
-                value,
-                q: None,
-                saturated: false,
-            }))
+            Ok(FinalValue::Numeric(NumericFinal { value, q: None, saturated: false }))
         }
         FieldKind::Str | FieldKind::List => Err(DecodeError::Malformed),
     }

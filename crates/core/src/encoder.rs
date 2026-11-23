@@ -188,16 +188,29 @@ impl FieldKind {
     }
 }
 
-#[derive(Debug, Clone)]
+/// Scalar descriptor used for list elements and scalar metadata.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScalarDesc {
+    pub kind: FieldKind,
+    pub width: u8,
+    pub quant: Option<QuantSpec>,
+    pub slot_ty: Option<SlotScalar>,
+    pub enum_variants: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FieldInfo {
-    pub(crate) kind: FieldKind,
-    pub(crate) width: u8,
-    pub(crate) quant: Option<QuantSpec>,
-    pub(crate) tolerance: Option<Tolerance>,
-    pub(crate) slot_ty: Option<SlotScalar>,
-    pub(crate) scalar_ty: Option<SchemaScalar>,
-    pub(crate) predictor_slot: Option<usize>,
-    pub(crate) element: Option<Box<FieldInfo>>,
+    pub kind: FieldKind,
+    pub width: u8,
+    pub quant: Option<QuantSpec>,
+    pub tolerance: Option<Tolerance>,
+    pub slot_ty: Option<SlotScalar>,
+    pub enum_variants: u16,
+    pub predictor_slot: Option<usize>,
+    pub element: Option<ScalarDesc>,
+    pub refresh: Option<u32>,
+    pub reset: Option<u32>,
+    pub max_len: Option<u16>,
 }
 
 pub enum PredictorState {
@@ -848,18 +861,30 @@ pub fn make_field_info(
             predsync_schema::ToleranceMode::Any => ToleranceMode::Any,
         },
     });
+    let refresh = refresh_period(message, spec);
+    let reset = reset_period(message, spec);
+    let max_len = spec.max_len.map(u16::from);
     match &spec.ty {
         FieldType::Scalar(ty) => {
             let width = value_width(message, spec, ty)?;
+            let enum_variants = match ty {
+                SchemaScalar::Enum(name) => enum_variants(message, name)
+                    .ok_or_else(|| ConfigError::InvalidSchema(name.clone()))?
+                    .len() as u16,
+                _ => 0,
+            };
             Ok(FieldInfo {
                 kind: field_kind(ty),
                 width,
                 quant: quant_spec(ty, spec),
                 tolerance,
                 slot_ty: slot_scalar(ty),
-                scalar_ty: Some(ty.clone()),
+                enum_variants,
                 predictor_slot: None,
                 element: None,
+                refresh,
+                reset,
+                max_len,
             })
         }
         FieldType::String => Ok(FieldInfo {
@@ -868,30 +893,52 @@ pub fn make_field_info(
             quant: None,
             tolerance,
             slot_ty: None,
-            scalar_ty: None,
+            enum_variants: 0,
             predictor_slot: None,
             element: None,
+            refresh,
+            reset,
+            max_len,
         }),
         FieldType::List(element_ty) => {
-            let element = Box::new(make_field_info(
-                message,
-                &FieldSchema {
-                    ty: FieldType::Scalar(element_ty.clone()),
-                    ..spec.clone()
-                },
-            )?);
+            let element = make_scalar_desc(message, spec, element_ty)?;
             Ok(FieldInfo {
                 kind: FieldKind::List,
                 width: 0,
                 quant: None,
                 tolerance,
                 slot_ty: None,
-                scalar_ty: None,
+                enum_variants: 0,
                 predictor_slot: None,
                 element: Some(element),
+                refresh,
+                reset,
+                max_len,
             })
         }
     }
+}
+
+pub(crate) fn make_scalar_desc(
+    message: &MessageSchema,
+    spec: &FieldSchema,
+    ty: &SchemaScalar,
+) -> Result<ScalarDesc, ConfigError> {
+    let tmp = FieldSchema { ty: FieldType::Scalar(ty.clone()), ..spec.clone() };
+    let width = value_width(message, &tmp, ty)?;
+    let enum_variants = match ty {
+        SchemaScalar::Enum(name) => enum_variants(message, name)
+            .ok_or_else(|| ConfigError::InvalidSchema(name.clone()))?
+            .len() as u16,
+        _ => 0,
+    };
+    Ok(ScalarDesc {
+        kind: field_kind(ty),
+        width,
+        quant: quant_spec(ty, &tmp),
+        slot_ty: slot_scalar(ty),
+        enum_variants,
+    })
 }
 
 pub(crate) fn make_predictor(
@@ -1052,10 +1099,7 @@ fn wire_bits(field: &FieldInfo, value: &FinalValue) -> usize {
     match value {
         FinalValue::Str(text) => 16 + 8 * text.len(),
         FinalValue::List(items) => {
-            let per = field
-                .element
-                .as_ref()
-                .map_or(0, |child| usize::from(child.width));
+            let per = field.element.map_or(0, |child| usize::from(child.width));
             16 + per * items.len()
         }
         _ => usize::from(field.width),
@@ -1074,41 +1118,33 @@ fn numeric_bits(value: f64, ty: Option<SlotScalar>) -> u64 {
     }
 }
 
-fn write_scalar(
-    out: &mut [u8],
-    bit_pos: usize,
-    field: &FieldInfo,
-    value: &FinalValue,
+fn write_scalar_info(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue) -> Result<usize, EncodeError> {
+    write_scalar_raw(out, bit_pos, field.width, field.quant.as_ref(), field.slot_ty, value)
+}
+fn write_scalar_desc(out: &mut [u8], bit_pos: usize, field: &ScalarDesc, value: &FinalValue) -> Result<usize, EncodeError> {
+    write_scalar_raw(out, bit_pos, field.width, field.quant.as_ref(), field.slot_ty, value)
+}
+fn write_scalar_raw(
+    out: &mut [u8], bit_pos: usize, width_u8: u8, quant: Option<&QuantSpec>, slot_ty: Option<SlotScalar>, value: &FinalValue,
 ) -> Result<usize, EncodeError> {
-    let width = usize::from(field.width);
+    let width = usize::from(width_u8);
     match value {
         FinalValue::Bool(flag) => put_bits(out, bit_pos, 1, u64::from(*flag))?,
-        FinalValue::Enum(index) => put_bits(out, bit_pos, field.width, *index)?,
+        FinalValue::Enum(index) => put_bits(out, bit_pos, width_u8, *index)?,
         FinalValue::Numeric(number) => {
-            let bits = if let (Some(q), Some(quantisation)) = (number.q, field.quant.as_ref()) {
-                if quantisation.range.is_some()
-                    && let Some((low, _)) = quant_bounds(quantisation)
-                {
+            let bits = if let (Some(q), Some(quantisation)) = (number.q, quant) {
+                if quantisation.range.is_some() && let Some((low, _)) = quant_bounds(quantisation) {
                     (q - low) as u64
-                } else {
-                    q as u64
-                }
-            } else {
-                numeric_bits(number.value, field.slot_ty)
-            };
-            put_bits(out, bit_pos, field.width, bits)?;
+                } else { q as u64 }
+            } else { numeric_bits(number.value, slot_ty) };
+            put_bits(out, bit_pos, width_u8, bits)?;
         }
         FinalValue::Str(_) | FinalValue::List(_) => return Err(EncodeError::InvalidValue(0)),
     }
     bit_pos.checked_add(width).ok_or(EncodeError::TooLarge)
 }
 
-fn write_final(
-    out: &mut [u8],
-    bit_pos: usize,
-    field: &FieldInfo,
-    value: &FinalValue,
-) -> Result<usize, EncodeError> {
+fn write_final(out: &mut [u8], bit_pos: usize, field: &FieldInfo, value: &FinalValue) -> Result<usize, EncodeError> {
     match value {
         FinalValue::Str(text) => {
             let mut position = bit_pos;
@@ -1121,17 +1157,50 @@ fn write_final(
             Ok(position)
         }
         FinalValue::List(items) => {
-            let child = field.element.as_ref().ok_or(EncodeError::InvalidValue(0))?;
+            let child = field.element.ok_or(EncodeError::InvalidValue(0))?;
             let mut position = bit_pos;
             put_bits(out, position, 16, items.len() as u64)?;
             position = position.checked_add(16).ok_or(EncodeError::TooLarge)?;
             for item in items {
-                position = write_scalar(out, position, child, item)?;
+                position = write_scalar_desc(out, position, &child, item)?;
             }
             Ok(position)
         }
-        _ => write_scalar(out, bit_pos, field, value),
+        _ => write_scalar_info(out, bit_pos, field, value),
     }
+}
+
+#[cfg(feature="alloc")]
+fn field_scalar_schema_scalar(field: &FieldInfo) -> predsync_schema::ScalarType {
+    match field.kind {
+        FieldKind::Bool => predsync_schema::ScalarType::Bool,
+        FieldKind::Enum => predsync_schema::ScalarType::Enum(String::new()),
+        _ => slot_scalar_to_schema(field.slot_ty).unwrap_or(predsync_schema::ScalarType::F64),
+    }
+}
+#[cfg(feature="alloc")]
+fn scalar_desc_schema_scalar(desc: ScalarDesc) -> predsync_schema::ScalarType {
+    match desc.kind {
+        FieldKind::Bool => predsync_schema::ScalarType::Bool,
+        FieldKind::Enum => predsync_schema::ScalarType::Enum(String::new()),
+        _ => slot_scalar_to_schema(desc.slot_ty).unwrap_or(predsync_schema::ScalarType::F64),
+    }
+}
+#[cfg(feature="alloc")]
+fn slot_scalar_to_schema(slot: Option<SlotScalar>) -> Option<predsync_schema::ScalarType> {
+    Some(match slot? {
+        SlotScalar::Bool => predsync_schema::ScalarType::Bool,
+        SlotScalar::U8 => predsync_schema::ScalarType::U8,
+        SlotScalar::U16 => predsync_schema::ScalarType::U16,
+        SlotScalar::U32 => predsync_schema::ScalarType::U32,
+        SlotScalar::U64 => predsync_schema::ScalarType::U64,
+        SlotScalar::I8 => predsync_schema::ScalarType::I8,
+        SlotScalar::I16 => predsync_schema::ScalarType::I16,
+        SlotScalar::I32 => predsync_schema::ScalarType::I32,
+        SlotScalar::I64 => predsync_schema::ScalarType::I64,
+        SlotScalar::F32 => predsync_schema::ScalarType::F32,
+        SlotScalar::F64 => predsync_schema::ScalarType::F64,
+    })
 }
 
 pub(crate) fn update_predictor<P: PredictorBuilder>(
@@ -1145,16 +1214,10 @@ pub(crate) fn update_predictor<P: PredictorBuilder>(
             FieldKind::List => FieldType::List(
                 field
                     .element
-                    .as_ref()
-                    .and_then(|child| child.scalar_ty.clone())
+                    .map(scalar_desc_schema_scalar)
                     .unwrap_or(predsync_schema::ScalarType::F64),
             ),
-            _ => FieldType::Scalar(
-                field
-                    .scalar_ty
-                    .clone()
-                    .unwrap_or(predsync_schema::ScalarType::F64),
-            ),
+            _ => FieldType::Scalar(field_scalar_schema_scalar(field)),
         };
         state.update_opaque(value.as_value(&ty));
         Ok(())
