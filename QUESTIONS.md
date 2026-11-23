@@ -38,3 +38,9 @@ The plan fixes `tests/vectors/message_ids.json` as the shared golden file but do
 
 Decision: the table has one row per message per set, sorted by qualified name then set label. This makes `same_message_same_id_in_all_sets` directly observable and keeps the `sets` column simple. Set labels are the path's file name, not its absolute path, so the CLI output is stable across checkouts. The golden path remains normative; the core encoder vector loader and testkit vector dispatcher now skip `message_ids.json` explicitly, as the Python runner already did. The CLI parses its two arguments manually to avoid adding a dependency to the compiler, and maps every check failure (not just collisions) to exit code 1.
 
+## M10: generated wrapper boundary (resolved)
+
+The plan asks for `to_values`/`from_values` but does not define error handling, enum index width, or how to prove a generated file compiles without `std`. A generated custom error type would have to be duplicated or added to the core API, and a nested `cargo check` inside a test can contend on Cargo's target-directory lock.
+
+Decision: `from_values(&[Value]) -> Option<Self>`; malformed types, field counts and enum indices all produce `None`. This keeps generated code dependent only on `predsync_core` and `alloc`. Enum `index`/`from_index` use `u64` because the schema validator permits more than 256 variants. Each schema enum is emitted inside its message module, so equal enum names in different messages do not collide. Generated code uses `alloc::String`/`alloc::Vec<T>` and never `std::`; `examples/generated_example` is a real no-std workspace crate, and `pixi run generated-embedded-build` performs the authoritative cross-compile. The compiler test `generated_code_compiles_in_no_std_example` guards that shape without invoking nested Cargo. Builder also re-runs the M9 checks before code generation, so a build script cannot emit wrappers for colliding schemas.
+
