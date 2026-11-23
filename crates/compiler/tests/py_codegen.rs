@@ -59,7 +59,7 @@ fields:
     for declaration in [
         "class AlltypesKind(enum.Enum):",
         "'flag', 'count', 'kind', 'label', 'items'",
-        "self.kind = AlltypesKind(kind) if kind is not None else None",
+        "self.kind = (AlltypesKind[kind] if isinstance(kind, str) else AlltypesKind(kind)) if kind is not None else None",
         "self.label = label",
         "self.items = list(items) if items is not None else None",
     ] {

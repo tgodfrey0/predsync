@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 predsync-compiler = { path = "../compiler" }
 predsync-core = { path = "../core" }
 predsync-schema = { path = "../schema" }
-pyo3 = { version = "0.30", features = ["abi3-py310"] }
+pyo3 = { version = "0.30", features = ["abi3-py310", "extension-module"] }
 
 [build-dependencies]
 predsync-compiler = { path = "../compiler" }

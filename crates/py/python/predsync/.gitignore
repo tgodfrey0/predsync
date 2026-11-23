@@ -1,0 +1,2 @@
+*.abi3.so
+__pycache__/
