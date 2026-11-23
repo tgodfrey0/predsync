@@ -32,8 +32,8 @@ cmd = "cargo build --workspace"
 description = "Build all workspace crates"
 
 [tasks.embedded-build]
-cmd = "cargo build -p predsync-core --no-default-features --features alloc --target thumbv7em-none-eabihf"
-description = "Cross-build the core for thumbv7em-none-eabihf"
+cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf"
+description = "Cross-build the core for thumbv7em-none-eabihf with no alloc"
 
 [tasks.schema-embedded-build]
 cmd = "cargo build -p predsync-schema --target thumbv7em-none-eabihf"

@@ -13,7 +13,6 @@ pub mod decoder;
 #[cfg(feature="alloc")]
 pub mod encoder;
 pub mod hash;
-#[cfg(feature="alloc")]
 pub mod predictor;
 pub mod quant;
 #[cfg(feature = "alloc")]
@@ -28,7 +27,9 @@ pub use decoder::{DecodeError, Decoded, Decoder, DecoderConfig};
 pub use encoder::{
     ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, PredictorBuilder, Presence,
 };
-pub use predsync_schema::{FieldSchema, PredictorKind};
+pub use predsync_schema::PredictorKind;
+#[cfg(feature="alloc")]
+pub use predsync_schema::FieldSchema;
 #[cfg(feature = "alloc")]
 pub use registry::PredictorRegistry;
 pub use slot::{ScalarType, Slot};
