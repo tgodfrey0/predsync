@@ -5,12 +5,11 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
-
 pub mod bits;
 pub mod crc;
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub mod decoder;
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub mod encoder;
 pub mod hash;
 pub mod managed;
@@ -24,21 +23,21 @@ pub mod storage;
 pub mod tol;
 pub mod value;
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub use decoder::{DecodeError, Decoded, Decoder, DecoderConfig};
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub use encoder::{
     ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, PredictorBuilder, Presence,
 };
-pub use predsync_schema::PredictorKind;
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 pub use predsync_schema::FieldSchema;
+pub use predsync_schema::PredictorKind;
 #[cfg(feature = "alloc")]
 pub use registry::PredictorRegistry;
 pub use slot::{ScalarType, Slot};
-pub use value::{BoundedValue, ValueRef};
 #[cfg(feature = "alloc")]
 pub use value::Value;
+pub use value::{BoundedValue, ValueRef};
 
 /// The trust state of one decoded field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

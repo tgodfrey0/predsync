@@ -25,13 +25,14 @@ pub struct StorageLayout {
 
 impl StorageLayout {
     pub fn total_opaque_words(&self) -> usize {
-        self.opaque_words_per_state.saturating_add(self.staging_words)
+        self.opaque_words_per_state
+            .saturating_add(self.staging_words)
     }
     pub fn total_opaque_bytes(&self) -> usize {
-        self.opaque_bytes_per_state.saturating_add(self.staging_bytes)
+        self.opaque_bytes_per_state
+            .saturating_add(self.staging_bytes)
     }
 }
-
 
 use predsync_schema::ref_::{FieldTypeRef, SchemaRef};
 
@@ -50,8 +51,14 @@ pub fn required_storage(schema: &SchemaRef<'_>, message_index: usize) -> Option<
     };
     for field in msg.fields {
         let is_opaque = match field.ty {
-            FieldTypeRef::String | FieldTypeRef::List(_) | FieldTypeRef::Enum { .. } | FieldTypeRef::EnumNamed(_) => true,
-            FieldTypeRef::Scalar(ref s) => matches!(s, predsync_schema::ScalarType::Enum(_) | predsync_schema::ScalarType::Bool),
+            FieldTypeRef::String
+            | FieldTypeRef::List(_)
+            | FieldTypeRef::Enum { .. }
+            | FieldTypeRef::EnumNamed(_) => true,
+            FieldTypeRef::Scalar(ref s) => matches!(
+                s,
+                predsync_schema::ScalarType::Enum(_) | predsync_schema::ScalarType::Bool
+            ),
         };
         let has_pred = field.predictor.is_some();
         if has_pred {
@@ -60,14 +67,17 @@ pub fn required_storage(schema: &SchemaRef<'_>, message_index: usize) -> Option<
                 match field.ty {
                     FieldTypeRef::String => {
                         let cap = field.max_len? as usize;
-                        layout.opaque_bytes_per_state = layout.opaque_bytes_per_state.checked_add(cap)?;
+                        layout.opaque_bytes_per_state =
+                            layout.opaque_bytes_per_state.checked_add(cap)?;
                     }
                     FieldTypeRef::List(_) => {
                         let cap = field.max_len? as usize;
-                        layout.opaque_words_per_state = layout.opaque_words_per_state.checked_add(cap)?;
+                        layout.opaque_words_per_state =
+                            layout.opaque_words_per_state.checked_add(cap)?;
                     }
                     _ => {
-                        layout.opaque_words_per_state = layout.opaque_words_per_state.checked_add(1)?;
+                        layout.opaque_words_per_state =
+                            layout.opaque_words_per_state.checked_add(1)?;
                     }
                 }
             }

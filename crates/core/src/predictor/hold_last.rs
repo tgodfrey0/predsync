@@ -1,7 +1,7 @@
 //! Hold-last predictors for numeric and opaque fields.
 
 use super::{Predictor, PredictorError};
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 use crate::Value;
 use crate::hash::{FNV1A64_OFFSET, fnv1a64_update, state_hash_u64_pair_slice};
 
@@ -73,11 +73,11 @@ impl Predictor for HoldLastPredictor {
 /// Hold-last predictor for bool, enum, string and list fields.
 #[derive(Debug)]
 pub struct OpaqueHoldLast {
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     value: Option<Value>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 fn opaque_hash(value: &Value) -> u64 {
     let mut hash = fnv1a64_update(FNV1A64_OFFSET, &[1]);
     match value {
@@ -101,40 +101,42 @@ fn opaque_hash(value: &Value) -> u64 {
 impl OpaqueHoldLast {
     pub fn new() -> Self {
         Self {
-            #[cfg(feature="alloc")]
+            #[cfg(feature = "alloc")]
             value: None,
         }
     }
 
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub fn update(&mut self, value: Value) {
         self.value = Some(value);
     }
 
     pub fn reset(&mut self) {
-        #[cfg(feature="alloc")]
-        { self.value = None; }
+        #[cfg(feature = "alloc")]
+        {
+            self.value = None;
+        }
     }
 
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub fn predict(&self) -> Option<&Value> {
         self.value.as_ref()
     }
 
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub fn matches(&self, value: &Value) -> bool {
         self.value.as_ref() == Some(value)
     }
 
     pub fn state_hash(&self) -> u64 {
-        #[cfg(feature="alloc")]
+        #[cfg(feature = "alloc")]
         {
             match &self.value {
                 Some(value) => crate::opaque::hash_value(value),
                 None => fnv1a64_update(FNV1A64_OFFSET, &[0]),
             }
         }
-        #[cfg(not(feature="alloc"))]
+        #[cfg(not(feature = "alloc"))]
         {
             fnv1a64_update(FNV1A64_OFFSET, &[0])
         }
@@ -165,7 +167,7 @@ impl Default for OpaqueHoldLast {
     }
 }
 
-#[cfg(all(test, feature="alloc"))]
+#[cfg(all(test, feature = "alloc"))]
 mod tests {
     use super::*;
     use crate::{Slot, Value};
@@ -345,7 +347,9 @@ pub struct OpaqueHoldLastPool<'a> {
 
 impl<'a> OpaqueHoldLastPool<'a> {
     pub fn new(words: &'a mut [u64], bytes: &'a mut [u8]) -> Self {
-        Self { state: crate::opaque::OpaquePoolState::new(words, bytes) }
+        Self {
+            state: crate::opaque::OpaquePoolState::new(words, bytes),
+        }
     }
 
     pub fn reset(&mut self) {

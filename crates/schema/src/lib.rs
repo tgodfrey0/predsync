@@ -4,12 +4,12 @@
 
 pub mod ref_;
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 extern crate alloc;
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 use alloc::string::String;
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -19,12 +19,28 @@ pub const MAX_FIELDS: usize = 64;
 pub const MAX_WINDOW: u8 = 64;
 /// Maximum number of messages in one schema set.
 pub const MAX_MESSAGES: usize = 256;
+
+/// Storage layout for no-alloc engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StorageLayout {
+    pub field_count: usize,
+    pub predictor_count: usize,
+    pub opaque_words_per_state: usize,
+    pub opaque_bytes_per_state: usize,
+    pub staging_words: usize,
+    pub staging_bytes: usize,
+    pub presence_bytes: usize,
+}
+impl StorageLayout {
+    pub fn total_opaque_words(&self) -> usize { self.opaque_words_per_state.saturating_add(self.staging_words) }
+    pub fn total_opaque_bytes(&self) -> usize { self.opaque_bytes_per_state.saturating_add(self.staging_bytes) }
+}
 /// Maximum string or list length.
 pub const MAX_LEN: u16 = u16::MAX;
 /// Maximum number of variants in one enum.
 pub const MAX_ENUM_VARIANTS: usize = 65_536;
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// A parsed schema set with its non-fatal warnings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedSchema {
@@ -32,14 +48,14 @@ pub struct ParsedSchema {
     pub warnings: Vec<Warning>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// All messages that share one wire contract.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchemaSet {
     pub messages: Vec<MessageSchema>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 impl SchemaSet {
     /// Whether frames carry the optional message-ID byte.
     pub fn id_byte_present(&self) -> bool {
@@ -52,11 +68,35 @@ impl SchemaSet {
         ref_::SchemaRef { messages: &[] }
     }
 
+    /// Compute storage layout for a message (alloc convenience).
+    pub fn storage_layout(&self, message_index: usize) -> Option<StorageLayout> {
+        let msg = self.messages.get(message_index)?;
+        let mut layout = StorageLayout::default();
+        layout.field_count = msg.fields.len();
+        for field in &msg.fields {
+            let is_opaque = matches!(field.ty, FieldType::String | FieldType::List(_) | FieldType::Scalar(ScalarType::Bool | ScalarType::Enum(_)));
+            if field.predictor.is_some() {
+                layout.predictor_count += 1;
+                if is_opaque {
+                    match &field.ty {
+                        FieldType::String => layout.opaque_bytes_per_state += field.max_len.unwrap_or(0) as usize,
+                        FieldType::List(_) => layout.opaque_words_per_state += field.max_len.unwrap_or(0) as usize,
+                        _ => layout.opaque_words_per_state += 1,
+                    }
+                }
+            }
+        }
+        layout.staging_words = layout.opaque_words_per_state;
+        layout.staging_bytes = layout.opaque_bytes_per_state;
+        layout.presence_bytes = layout.predictor_count.saturating_mul(2).div_ceil(8);
+        Some(layout)
+    }
+
     /// A deterministic fingerprint of custom predictor declarations.
     ///
     /// It includes custom name, window, ordered params and version so both ends
     /// cannot silently disagree about which model they run.
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub fn predictor_fingerprint(&self) -> u64 {
         fn write_u64(hash: &mut u64, value: u64) {
             for byte in value.to_le_bytes() {
@@ -116,7 +156,7 @@ impl SchemaSet {
     }
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// One message type in a schema set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MessageSchema {
@@ -128,10 +168,10 @@ pub struct MessageSchema {
     pub fields: Vec<FieldSchema>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 impl MessageSchema {
     /// The qualified name used to derive the default message ID.
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub fn qualified_name(&self) -> String {
         match &self.namespace {
             Some(namespace) => {
@@ -154,7 +194,7 @@ pub struct SyncDefaults {
     pub max_resets_per_frame: Option<u8>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// An enum declaration; the wire value is the variant index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumDef {
@@ -162,7 +202,7 @@ pub struct EnumDef {
     pub variants: Vec<String>,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// One field of a message, in wire order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldSchema {
@@ -185,7 +225,7 @@ pub enum FieldType {
     List(ScalarType),
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 impl FieldType {
     /// Whether this field carries a numeric value suitable for extrapolation.
     pub fn is_numeric(&self) -> bool {
@@ -223,9 +263,9 @@ pub enum ScalarType {
     I64,
     F32,
     F64,
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     Enum(String),
-    #[cfg(not(feature="alloc"))]
+    #[cfg(not(feature = "alloc"))]
     Enum,
 }
 
@@ -257,14 +297,14 @@ pub enum PredictorParamValue {
 
 impl Eq for PredictorParamValue {}
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// Predictor configuration declared inline on a field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PredictorSpec {
     pub kind: PredictorKind,
     pub window: Option<u8>,
     /// Ordered custom-predictor parameters; insertion order is preserved.
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     pub params: Vec<(String, PredictorParamValue)>,
     /// Optional custom-predictor version, folded into schema fingerprint.
     pub version: Option<u64>,
@@ -277,7 +317,7 @@ pub enum PredictorKind {
     Quadratic,
     Cubic,
     HoldLast,
-    #[cfg(feature="alloc")]
+    #[cfg(feature = "alloc")]
     Custom(String),
 }
 
@@ -289,7 +329,7 @@ impl PredictorKind {
             Self::Quadratic => 3,
             Self::Cubic => 4,
             Self::HoldLast => 1,
-            #[cfg(feature="alloc")]
+            #[cfg(feature = "alloc")]
             Self::Custom(_) => 1,
         }
     }
@@ -301,10 +341,14 @@ impl PredictorKind {
 
     /// Whether this is a user-registered custom predictor.
     pub fn is_custom(&self) -> bool {
-        #[cfg(feature="alloc")]
-        { matches!(self, Self::Custom(_)) }
-        #[cfg(not(feature="alloc"))]
-        { false }
+        #[cfg(feature = "alloc")]
+        {
+            matches!(self, Self::Custom(_))
+        }
+        #[cfg(not(feature = "alloc"))]
+        {
+            false
+        }
     }
 }
 
@@ -323,7 +367,7 @@ pub enum ToleranceMode {
     Any,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 /// A non-fatal schema warning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
@@ -338,7 +382,7 @@ pub enum WarningKind {
 }
 
 /// Every schema grammar or validation failure.
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SchemaError {
     DuplicateField(usize),
@@ -374,13 +418,13 @@ pub enum SchemaError {
     Unsupported(String),
 }
 
-#[cfg(not(feature="alloc"))]
+#[cfg(not(feature = "alloc"))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SchemaError {
     Invalid,
 }
 
-#[cfg(feature="alloc")]
+#[cfg(feature = "alloc")]
 impl fmt::Display for SchemaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}")

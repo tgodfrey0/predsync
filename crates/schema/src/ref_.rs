@@ -8,7 +8,9 @@ pub enum FieldTypeRef<'a> {
     String,
     List(ScalarType),
     /// Enum identified by variant count for no-alloc validation.
-    Enum { variant_count: u16 },
+    Enum {
+        variant_count: u16,
+    },
     /// Named enum for alloc/display contexts.
     EnumNamed(&'a str),
 }

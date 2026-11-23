@@ -25,13 +25,25 @@ pub struct OpaqueRef<'a> {
 
 impl<'a> OpaqueRef<'a> {
     pub fn scalar(word: &'a u64) -> Self {
-        Self { kind: OpaqueKind::Scalar, words: core::slice::from_ref(word), bytes: &[] }
+        Self {
+            kind: OpaqueKind::Scalar,
+            words: core::slice::from_ref(word),
+            bytes: &[],
+        }
     }
     pub fn str(bytes: &'a [u8]) -> Self {
-        Self { kind: OpaqueKind::Str, words: &[], bytes }
+        Self {
+            kind: OpaqueKind::Str,
+            words: &[],
+            bytes,
+        }
     }
     pub fn list(words: &'a [u64]) -> Self {
-        Self { kind: OpaqueKind::List, words, bytes: &[] }
+        Self {
+            kind: OpaqueKind::List,
+            words,
+            bytes: &[],
+        }
     }
 }
 
@@ -85,7 +97,6 @@ pub fn hash_value(value: &crate::Value) -> u64 {
     hash
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,7 +129,10 @@ mod tests {
     fn canonical_hash_matches_known_opaque_hashes() {
         assert_eq!(hash_opaque(OpaqueRef::scalar(&1u64)), 0x7194_F3E5_9AE4_7DCD);
         assert_eq!(hash_opaque(OpaqueRef::str(b"hi")), 0x2925_2532_49F8_900F);
-        assert_eq!(hash_opaque(OpaqueRef::list(&[1u64, 2u64])), 0x19EE_6800_0340_976D);
+        assert_eq!(
+            hash_opaque(OpaqueRef::list(&[1u64, 2u64])),
+            0x19EE_6800_0340_976D
+        );
         assert_eq!(hash_opaque(OpaqueRef::list(&[])), 0x529A_2CDC_8FF5_33AC);
     }
 }
@@ -136,7 +150,12 @@ pub struct OpaquePoolState<'a> {
 
 impl<'a> OpaquePoolState<'a> {
     pub fn new(words: &'a mut [u64], bytes: &'a mut [u8]) -> Self {
-        Self { kind: None, words, bytes, len: 0 }
+        Self {
+            kind: None,
+            words,
+            bytes,
+            len: 0,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -151,9 +170,21 @@ impl<'a> OpaquePoolState<'a> {
     pub fn as_ref(&self) -> Option<OpaqueRef<'_>> {
         let kind = self.kind?;
         Some(match kind {
-            OpaqueKind::Scalar => OpaqueRef { kind, words: &self.words[..self.len.min(1)], bytes: &[] },
-            OpaqueKind::List => OpaqueRef { kind, words: &self.words[..self.len], bytes: &[] },
-            OpaqueKind::Str => OpaqueRef { kind, words: &[], bytes: &self.bytes[..self.len] },
+            OpaqueKind::Scalar => OpaqueRef {
+                kind,
+                words: &self.words[..self.len.min(1)],
+                bytes: &[],
+            },
+            OpaqueKind::List => OpaqueRef {
+                kind,
+                words: &self.words[..self.len],
+                bytes: &[],
+            },
+            OpaqueKind::Str => OpaqueRef {
+                kind,
+                words: &[],
+                bytes: &self.bytes[..self.len],
+            },
         })
     }
 
@@ -171,21 +202,27 @@ impl<'a> OpaquePoolState<'a> {
     pub fn set(&mut self, value: OpaqueRef<'_>) -> Result<(), ()> {
         match value.kind {
             OpaqueKind::Scalar => {
-                if self.words.is_empty() { return Err(()); }
+                if self.words.is_empty() {
+                    return Err(());
+                }
                 self.words[0] = value.words.first().copied().unwrap_or(0);
                 self.len = 1;
                 self.kind = Some(OpaqueKind::Scalar);
                 Ok(())
             }
             OpaqueKind::List => {
-                if value.words.len() > self.words.len() { return Err(()); }
+                if value.words.len() > self.words.len() {
+                    return Err(());
+                }
                 self.words[..value.words.len()].copy_from_slice(value.words);
                 self.len = value.words.len();
                 self.kind = Some(OpaqueKind::List);
                 Ok(())
             }
             OpaqueKind::Str => {
-                if value.bytes.len() > self.bytes.len() { return Err(()); }
+                if value.bytes.len() > self.bytes.len() {
+                    return Err(());
+                }
                 self.bytes[..value.bytes.len()].copy_from_slice(value.bytes);
                 self.len = value.bytes.len();
                 self.kind = Some(OpaqueKind::Str);
