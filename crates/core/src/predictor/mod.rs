@@ -273,10 +273,10 @@ fn parse_trace_queries(text: &str) -> Result<alloc::vec::Vec<(u64, f64)>, Confor
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::hash::state_hash;
-    use alloc::string::String;
-    use alloc::vec::Vec;
+    use alloc::{format, string::String, vec::Vec};
 
     fn field_value<'a>(text: &'a str, key: &str) -> &'a str {
         let pattern = std::format!("\"{key}\"");

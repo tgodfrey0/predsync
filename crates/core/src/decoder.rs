@@ -717,6 +717,7 @@ fn sign_extend(raw: u64, width: u8) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use crate::{
         DecodeError, Decoded, Decoder, DecoderConfig, Encoder, EncoderConfig, FieldOut, Presence,
         Slot, Validity, Value,

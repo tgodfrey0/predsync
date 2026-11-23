@@ -4,7 +4,7 @@ use super::{Predictor, PredictorError};
 #[cfg(feature = "alloc")]
 use crate::Value;
 use crate::hash::{FNV1A64_OFFSET, fnv1a64_update, state_hash_u64_pair_slice};
-use crate::opaque::{OpaqueKind, OpaqueRef, hash_opaque, eq_opaque};
+use crate::opaque::{OpaqueKind, OpaqueRef, eq_opaque, hash_opaque};
 
 /// Hold-last predictor for numeric fields.
 #[derive(Debug, Clone)]
@@ -17,29 +17,52 @@ impl HoldLastPredictor {
     pub const MIN_SAMPLES: usize = 1;
 
     pub fn new(window: usize) -> Self {
-        Self { window, samples: heapless::Vec::new() }
+        Self {
+            window,
+            samples: heapless::Vec::new(),
+        }
     }
 
     pub fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
-        if let Some(&(last_t, _)) = self.samples.last() && t <= last_t {
+        if let Some(&(last_t, _)) = self.samples.last()
+            && t <= last_t
+        {
             return Err(PredictorError::NonMonotonic);
         }
         let _ = self.samples.push((t, x));
-        if self.samples.len() > self.window { self.samples.remove(0); }
+        if self.samples.len() > self.window {
+            self.samples.remove(0);
+        }
         Ok(())
     }
 
-    pub fn reset(&mut self) { self.samples.clear(); }
-    pub fn samples(&self) -> &[(u64, f64)] { &self.samples }
-    pub fn state_hash(&self) -> u64 { state_hash_u64_pair_slice(&self.samples) }
-    pub fn predict(&self, _t: u64) -> Option<f64> { self.samples.last().map(|&(_, x)| x) }
+    pub fn reset(&mut self) {
+        self.samples.clear();
+    }
+    pub fn samples(&self) -> &[(u64, f64)] {
+        &self.samples
+    }
+    pub fn state_hash(&self) -> u64 {
+        state_hash_u64_pair_slice(&self.samples)
+    }
+    pub fn predict(&self, _t: u64) -> Option<f64> {
+        self.samples.last().map(|&(_, x)| x)
+    }
 }
 
 impl Predictor for HoldLastPredictor {
-    fn reset(&mut self) { HoldLastPredictor::reset(self); }
-    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> { HoldLastPredictor::update(self, t, x) }
-    fn predict(&self, t: u64) -> Option<f64> { HoldLastPredictor::predict(self, t) }
-    fn state_hash(&self) -> u64 { HoldLastPredictor::state_hash(self) }
+    fn reset(&mut self) {
+        HoldLastPredictor::reset(self);
+    }
+    fn update(&mut self, t: u64, x: f64) -> Result<(), PredictorError> {
+        HoldLastPredictor::update(self, t, x)
+    }
+    fn predict(&self, t: u64) -> Option<f64> {
+        HoldLastPredictor::predict(self, t)
+    }
+    fn state_hash(&self) -> u64 {
+        HoldLastPredictor::state_hash(self)
+    }
 }
 
 /// Hold-last predictor for bool, enum, string and list fields.
@@ -59,28 +82,44 @@ impl OpaqueHoldLast {
         Self {
             #[cfg(feature = "alloc")]
             value: None,
-            kind: None, word_off: 0, byte_off: 0, len: 0,
+            kind: None,
+            word_off: 0,
+            byte_off: 0,
+            len: 0,
         }
     }
 
     #[cfg(feature = "alloc")]
-    pub fn update(&mut self, value: Value) { self.value = Some(value); }
+    pub fn update(&mut self, value: Value) {
+        self.value = Some(value);
+    }
 
     pub fn reset(&mut self) {
         #[cfg(feature = "alloc")]
-        { self.value = None; }
-        self.kind = None; self.word_off = 0; self.byte_off = 0; self.len = 0;
+        {
+            self.value = None;
+        }
+        self.kind = None;
+        self.word_off = 0;
+        self.byte_off = 0;
+        self.len = 0;
     }
 
     #[cfg(feature = "alloc")]
-    pub fn predict(&self) -> Option<&Value> { self.value.as_ref() }
+    pub fn predict(&self) -> Option<&Value> {
+        self.value.as_ref()
+    }
 
     #[cfg(feature = "alloc")]
-    pub fn matches(&self, value: &Value) -> bool { self.value.as_ref() == Some(value) }
+    pub fn matches(&self, value: &Value) -> bool {
+        self.value.as_ref() == Some(value)
+    }
 
     pub fn state_hash(&self) -> u64 {
         #[cfg(feature = "alloc")]
-        if let Some(value) = &self.value { return crate::opaque::hash_value(value); }
+        if let Some(value) = &self.value {
+            return crate::opaque::hash_value(value);
+        }
         fnv1a64_update(FNV1A64_OFFSET, &[0])
     }
 
@@ -88,40 +127,66 @@ impl OpaqueHoldLast {
     pub fn as_ref<'a>(&self, words: &'a [u64], bytes: &'a [u8]) -> Option<OpaqueRef<'a>> {
         let kind = self.kind?;
         Some(match kind {
-            OpaqueKind::Scalar => OpaqueRef { kind, words: &words[self.word_off..self.word_off + 1], bytes: &[] },
-            OpaqueKind::List => OpaqueRef { kind, words: &words[self.word_off..self.word_off + self.len], bytes: &[] },
-            OpaqueKind::Str => OpaqueRef { kind, words: &[], bytes: &bytes[self.byte_off..self.byte_off + self.len] },
+            OpaqueKind::Scalar => OpaqueRef {
+                kind,
+                words: &words[self.word_off..self.word_off + 1],
+                bytes: &[],
+            },
+            OpaqueKind::List => OpaqueRef {
+                kind,
+                words: &words[self.word_off..self.word_off + self.len],
+                bytes: &[],
+            },
+            OpaqueKind::Str => OpaqueRef {
+                kind,
+                words: &[],
+                bytes: &bytes[self.byte_off..self.byte_off + self.len],
+            },
         })
     }
 
     pub fn matches_ref(&self, value: OpaqueRef<'_>, words: &[u64], bytes: &[u8]) -> bool {
-        self.as_ref(words, bytes).is_some_and(|r| eq_opaque(r, value))
+        self.as_ref(words, bytes)
+            .is_some_and(|r| eq_opaque(r, value))
     }
 
-    pub fn update_ref(&mut self, value: OpaqueRef<'_>, words: &mut [u64], bytes: &mut [u8]) -> Result<(), ()> {
+    pub fn update_ref(
+        &mut self,
+        value: OpaqueRef<'_>,
+        words: &mut [u64],
+        bytes: &mut [u8],
+    ) -> Result<(), ()> {
         match value.kind {
             OpaqueKind::Scalar => {
                 let end = self.word_off.checked_add(1).ok_or(())?;
-                if end > words.len() { return Err(()); }
+                if end > words.len() {
+                    return Err(());
+                }
                 words[self.word_off] = value.words.first().copied().unwrap_or(0);
                 self.len = 1;
             }
             OpaqueKind::List => {
                 let end = self.word_off.checked_add(value.words.len()).ok_or(())?;
-                if end > words.len() { return Err(()); }
+                if end > words.len() {
+                    return Err(());
+                }
                 words[self.word_off..end].copy_from_slice(value.words);
                 self.len = value.words.len();
             }
             OpaqueKind::Str => {
                 let end = self.byte_off.checked_add(value.bytes.len()).ok_or(())?;
-                if end > bytes.len() { return Err(()); }
+                if end > bytes.len() {
+                    return Err(());
+                }
                 bytes[self.byte_off..end].copy_from_slice(value.bytes);
                 self.len = value.bytes.len();
             }
         }
         self.kind = Some(value.kind);
         #[cfg(feature = "alloc")]
-        { self.value = None; }
+        {
+            self.value = None;
+        }
         Ok(())
     }
 
@@ -134,14 +199,24 @@ impl OpaqueHoldLast {
 }
 
 impl Default for OpaqueHoldLast {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Predictor for OpaqueHoldLast {
-    fn reset(&mut self) { OpaqueHoldLast::reset(self); }
-    fn update(&mut self, _t: u64, _x: f64) -> Result<(), PredictorError> { Ok(()) }
-    fn predict(&self, _t: u64) -> Option<f64> { None }
-    fn state_hash(&self) -> u64 { OpaqueHoldLast::state_hash(self) }
+    fn reset(&mut self) {
+        OpaqueHoldLast::reset(self);
+    }
+    fn update(&mut self, _t: u64, _x: f64) -> Result<(), PredictorError> {
+        Ok(())
+    }
+    fn predict(&self, _t: u64) -> Option<f64> {
+        None
+    }
+    fn state_hash(&self) -> u64 {
+        OpaqueHoldLast::state_hash(self)
+    }
 }
 
 #[cfg(all(test, feature = "alloc"))]
@@ -163,11 +238,29 @@ mod tests {
         let mut bytes = [0u8; 8];
         let mut p = OpaqueHoldLast::new();
         let w = [1u64];
-        p.update_ref(OpaqueRef { kind: OpaqueKind::Scalar, words: &w, bytes: &[] }, &mut words, &mut bytes).unwrap();
+        p.update_ref(
+            OpaqueRef {
+                kind: OpaqueKind::Scalar,
+                words: &w,
+                bytes: &[],
+            },
+            &mut words,
+            &mut bytes,
+        )
+        .unwrap();
         assert_eq!(p.state_hash_pool(&words, &bytes), 0x7194_F3E5_9AE4_7DCD);
 
         let mut p = OpaqueHoldLast::new();
-        p.update_ref(OpaqueRef { kind: OpaqueKind::Str, words: &[], bytes: b"hi" }, &mut words, &mut bytes).unwrap();
+        p.update_ref(
+            OpaqueRef {
+                kind: OpaqueKind::Str,
+                words: &[],
+                bytes: b"hi",
+            },
+            &mut words,
+            &mut bytes,
+        )
+        .unwrap();
         assert_eq!(p.state_hash_pool(&words, &bytes), 0x2925_2532_49F8_900F);
     }
 }

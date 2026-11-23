@@ -263,3 +263,4 @@ impl<'a> OpaquePoolState<'a> {
         self.as_ref()
     }
 }
+

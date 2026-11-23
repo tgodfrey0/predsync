@@ -79,8 +79,10 @@ impl SchemaSet {
     /// Compute storage layout for a message (alloc convenience).
     pub fn storage_layout(&self, message_index: usize) -> Option<StorageLayout> {
         let msg = self.messages.get(message_index)?;
-        let mut layout = StorageLayout::default();
-        layout.field_count = msg.fields.len();
+        let mut layout = StorageLayout {
+            field_count: msg.fields.len(),
+            ..Default::default()
+        };
         for field in &msg.fields {
             let is_opaque = matches!(
                 field.ty,
