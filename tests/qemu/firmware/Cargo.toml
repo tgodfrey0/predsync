@@ -1,0 +1,21 @@
+[package]
+name = "predsync-qemu-firmware"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+cortex-m-rt = "0.7"
+predsync-qemu-scenario = { path = "../scenario", default-features = false }
+semihosting = { version = "0.1.25", features = ["stdio"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true

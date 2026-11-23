@@ -1,0 +1,13 @@
+[package]
+name = "predsync-qemu-scenario"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = []
+alloc = ["predsync-core/alloc"]
+
+[dependencies]
+predsync-core = { path = "../../../crates/core", default-features = false }

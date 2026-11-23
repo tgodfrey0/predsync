@@ -36,6 +36,12 @@ pipeline {
                 sh 'pixi run embedded-build'
             }
         }
+        // Preferred: qemu-system-arm on the agent image PATH; the task has a pinned local fallback.
+        stage('qemu-determinism') {
+            steps {
+                sh 'pixi run qemu-determinism'
+            }
+        }
         stage('reference-tests') {
             steps {
                 sh 'pixi run reference-tests'

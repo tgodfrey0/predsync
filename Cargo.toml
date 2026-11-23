@@ -7,8 +7,10 @@ members = [
     "crates/py",
     "tests/testkit",
     "tests/c_abi",
+    "tests/qemu/scenario",
     "examples/generated_example",
 ]
+exclude = ["tests/qemu/firmware"]
 resolver = "2"
 
 [workspace.package]

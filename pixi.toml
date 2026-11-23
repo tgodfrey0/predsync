@@ -52,6 +52,10 @@ description = "Cross-build the schema types for thumbv7em-none-eabihf"
 cmd = "cargo build -p predsync-generated-example --target thumbv7em-none-eabihf"
 description = "Cross-build the no_std generated-wrapper example for thumbv7em-none-eabihf"
 
+[tasks.qemu-determinism]
+cmd = "python tools/qemu_determinism.py"
+description = "Run the Cortex-M4 semihosting scenario and compare its hashes with the host"
+
 [tasks.reference-model]
 cmd = "python tests/reference/run_vectors.py"
 description = "Run every golden vector against the reference model"
@@ -101,7 +105,7 @@ cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
 description = "Build the manylinux-compatible abi3 wheel"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

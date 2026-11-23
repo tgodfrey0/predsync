@@ -314,6 +314,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "predsync-qemu-scenario"
+version = "0.1.0"
+dependencies = [
+ "predsync-core",
+]
+
+[[package]]
 name = "predsync-schema"
 version = "0.1.0"
 
@@ -323,6 +330,7 @@ version = "0.1.0"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
+ "predsync-qemu-scenario",
  "predsync-schema",
 ]
 

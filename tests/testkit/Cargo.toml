@@ -9,3 +9,4 @@ publish = false
 predsync-compiler = { path = "../../crates/compiler" }
 predsync-core = { path = "../../crates/core" }
 predsync-schema = { path = "../../crates/schema" }
+predsync-qemu-scenario = { path = "../qemu/scenario", features = ["alloc"] }
