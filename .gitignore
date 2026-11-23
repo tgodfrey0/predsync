@@ -4,3 +4,10 @@ __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
+dist/
+*.egg-info/
+.maturin/
+*.whl
+*.so
+.venv/
+
