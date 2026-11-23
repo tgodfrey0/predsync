@@ -75,6 +75,10 @@ impl Predictor for HoldLastPredictor {
 pub struct OpaqueHoldLast {
     #[cfg(feature = "alloc")]
     value: Option<Value>,
+    kind: Option<crate::opaque::OpaqueKind>,
+    word_off: usize,
+    byte_off: usize,
+    len: usize,
 }
 
 #[cfg(feature = "alloc")]
@@ -103,6 +107,10 @@ impl OpaqueHoldLast {
         Self {
             #[cfg(feature = "alloc")]
             value: None,
+            kind: None,
+            word_off: 0,
+            byte_off: 0,
+            len: 0,
         }
     }
 
@@ -113,9 +121,8 @@ impl OpaqueHoldLast {
 
     pub fn reset(&mut self) {
         #[cfg(feature = "alloc")]
-        {
-            self.value = None;
-        }
+        { self.value = None; }
+        self.kind = None; self.word_off = 0; self.byte_off = 0; self.len = 0;
     }
 
     #[cfg(feature = "alloc")]

@@ -607,15 +607,16 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
         let wire_ticks = (plan.t & 0xFFFF) as u16;
         frame[offset..offset + 2].copy_from_slice(&wire_ticks.to_le_bytes());
         offset += 2;
-        for (slot, &code) in plan.presence.iter().enumerate() {
+        let n_pred = self.pred_indices.len();
+        for (slot, &code) in plan.presence.iter().take(n_pred).enumerate() {
             put_bits(frame, offset * 8 + slot * 2, 2, code as u64)?;
         }
-        offset += (2 * plan.presence.len()).div_ceil(8);
+        offset += (2 * n_pred).div_ceil(8);
 
         let mut bit_pos = offset * 8;
         for (field_index, field) in self.fields.iter().enumerate() {
             if self.field_to_pred[field_index]
-                .is_none_or(|slot| plan.presence.get(slot) != Some(&Presence::Predicted))
+                .is_none_or(|slot| plan.presence.get(slot).copied() != Some(Presence::Predicted))
             {
                 bit_pos = write_final(frame, bit_pos, field, &plan.finals[field_index])?;
             }
