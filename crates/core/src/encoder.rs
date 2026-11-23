@@ -80,6 +80,21 @@ pub enum EncodeError {
     InvalidValue(usize),
 }
 
+/// Borrowed plan buffer for no-alloc encoding.
+pub struct PlanBuf<'p, 'v> {
+    pub presence: &'p mut [Presence],
+    pub finals: &'p mut [Option<FinalValue<'v>>],
+    pub len: usize,
+    pub t: u64,
+    pub generation: u64,
+}
+
+impl<'p,'v> PlanBuf<'p,'v> {
+    pub fn new(presence: &'p mut [Presence], finals: &'p mut [Option<FinalValue<'v>>]) -> Self {
+        Self { presence, finals, len: 0, t: 0, generation: 0 }
+    }
+}
+
 /// A pure encoding decision; feed it to `Encoder::commit` to write a frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan<'a> {
@@ -340,12 +355,11 @@ pub struct BuildCtx<'a> {
 pub trait PredictorBuilder: crate::predictor::Predictor + Sized {
     fn build(spec: &FieldSchema, field: &FieldInfo, ctx: &BuildCtx<'_>) -> Result<Self, ConfigError>;
 
-    fn predict_opaque(&self) -> Option<&Value> {
-        None
-    }
-    fn matches_opaque(&self, _value: &Value) -> bool {
-        false
-    }
+    #[cfg(feature = "alloc")]
+    fn predict_opaque(&self) -> Option<&Value> { None }
+    #[cfg(feature = "alloc")]
+    fn matches_opaque(&self, _value: &Value) -> bool { false }
+    #[cfg(feature = "alloc")]
     fn update_opaque(&mut self, _value: Value) {}
 }
 
@@ -503,81 +517,67 @@ impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
 
     /// Decide how the next frame would be encoded from borrowed values.
     pub fn plan_ref<'a>(&self, values: &[crate::ValueRef<'a>], now_ns: u64) -> Result<Plan<'a>, EncodeError> {
-        if values.len() != self.fields.len() {
+        let mut presence = alloc::vec![Presence::Included; self.pred_indices.len()];
+        let mut finals_opt = alloc::vec![None; self.fields.len()];
+        let (t, len, generation) = {
+            let mut buf = PlanBuf { presence: &mut presence, finals: &mut finals_opt, len: 0, t: 0, generation: 0 };
+            self.plan_into(values, now_ns, &mut buf)?;
+            (buf.t, buf.len, buf.generation)
+        };
+        let finals = finals_opt.into_iter().map(|f| f.unwrap()).collect();
+        Ok(Plan { presence, t, len, generation, finals })
+    }
+
+    pub fn plan_into<'v>(&self, values: &[crate::ValueRef<'v>], now_ns: u64, out: &mut PlanBuf<'_, 'v>) -> Result<(), EncodeError> {
+        if values.len() != self.fields.len() || out.finals.len() != self.fields.len() {
             return Err(EncodeError::WrongValueCount);
         }
+        let n_pred = self.pred_indices.len();
+        if out.presence.len() < n_pred { return Err(EncodeError::WrongValueCount); }
         let t = now_ns / self.tick_ns;
-        if self.last_t.is_some_and(|last| t <= last) {
-            return Err(EncodeError::TimeNotAdvancing);
-        }
-
-        let mut finals = Vec::with_capacity(values.len());
+        if self.last_t.is_some_and(|last| t <= last) { return Err(EncodeError::TimeNotAdvancing); }
         for (index, value) in values.iter().enumerate() {
-            finals.push(normalise_ref(
-                &self.message,
-                &self.message.fields[index],
-                &self.fields[index],
-                value.clone(),
-                index,
-            )?);
+            out.finals[index] = Some(normalise_ref(&self.message, &self.message.fields[index], &self.fields[index], value.clone(), index)?);
         }
-
         let mut resets_left = u32::from(self.max_resets_per_frame);
-        let mut presence = Vec::with_capacity(self.predictors.len());
-        for slot in self.predictors.as_slice() {
-            let _field = &self.fields[slot.field_index];
-            let reset_period = reset_period(&self.message, &self.message.fields[slot.field_index]);
-            let refresh_period =
-                refresh_period(&self.message, &self.message.fields[slot.field_index]);
-            let reset_due =
-                reset_period.is_some_and(|period| slot.since_reset >= u64::from(period));
-            let refresh_due =
-                refresh_period.is_some_and(|period| slot.since_refresh >= u64::from(period));
-
+        for (slot, &field_index) in self.pred_indices.as_slice().iter().enumerate() {
+            let _spec = &self.message.fields[field_index];
+            let field = &self.fields[field_index];
+            let predictor = &self.predictors[slot];
+            let final_value = out.finals[field_index].as_ref().ok_or(EncodeError::InvalidValue(field_index))?;
+            let reset_period = reset_period(&self.message, &self.message.fields[predictor.field_index]);
+            let refresh_period = refresh_period(&self.message, &self.message.fields[predictor.field_index]);
+            let reset_due = reset_period.is_some_and(|period| predictor.since_reset >= u64::from(period));
+            let refresh_due = refresh_period.is_some_and(|period| predictor.since_refresh >= u64::from(period));
             if !self.started {
-                presence.push(Presence::Reset);
+                out.presence[slot] = Presence::Reset;
             } else if reset_due && resets_left > 0 {
-                presence.push(Presence::Reset);
+                out.presence[slot] = Presence::Reset;
                 resets_left -= 1;
             } else {
-                let field_info = &self.fields[slot.field_index];
-                let final_value = &finals[slot.field_index];
-                let good =
-                    Self::prediction_good_static(&self.message, slot, field_info, final_value, t);
-                presence.push(if good {
-                    if refresh_due {
-                        Presence::Refresh
-                    } else {
-                        Presence::Predicted
-                    }
+                let good = Self::prediction_good_static(&self.message, predictor, field, final_value, t);
+                out.presence[slot] = if good {
+                    if refresh_due { Presence::Refresh } else { Presence::Predicted }
                 } else {
                     Presence::Included
-                });
+                };
             }
         }
-
         let mut payload_bits = 0usize;
         for (field_index, field) in self.fields.iter().enumerate() {
             let pred_slot = self.field_to_pred[field_index];
-            if pred_slot.is_none_or(|slot| presence[slot] != Presence::Predicted) {
-                payload_bits = payload_bits.saturating_add(wire_bits(field, &finals[field_index]));
+            if pred_slot.is_none_or(|slot| out.presence[slot] != Presence::Predicted) {
+                let fv = out.finals[field_index].as_ref().ok_or(EncodeError::InvalidValue(field_index))?;
+                payload_bits = payload_bits.saturating_add(wire_bits(field, fv));
             }
         }
         let header_len: usize = if self.id_byte_present { 1 } else { 0 } + 1 + 2;
-        let presence_bytes = (2 * self.predictors.len()).div_ceil(8);
+        let presence_bytes = (2 * n_pred).div_ceil(8);
         let payload_bytes = payload_bits.div_ceil(8);
-        let len = header_len
-            .saturating_add(presence_bytes)
-            .saturating_add(payload_bytes)
-            .saturating_add(2);
-
-        Ok(Plan {
-            presence,
-            t,
-            len,
-            generation: self.generation,
-            finals,
-        })
+        out.len = header_len.saturating_add(presence_bytes).saturating_add(payload_bytes).saturating_add(2);
+        out.t = t;
+        out.generation = self.generation;
+        Ok(())
     }
 
     /// Write a planned frame and advance encoder state.
