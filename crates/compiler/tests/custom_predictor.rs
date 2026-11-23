@@ -106,6 +106,40 @@ fn unknown_predictor_name_fails_build() {
 
 #[test]
 fn custom_predictor_roundtrip_via_build_rs() {
+    use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
+
+    #[derive(Debug, Default, Clone)]
+    struct MyModel {
+        last: Option<f64>,
+    }
+    impl predsync_core::predictor::Predictor for MyModel {
+        fn reset(&mut self) {
+            self.last = None;
+        }
+        fn update(
+            &mut self,
+            _t: u64,
+            x: f64,
+        ) -> Result<(), predsync_core::predictor::PredictorError> {
+            self.last = Some(x);
+            Ok(())
+        }
+        fn predict(&self, _t: u64) -> Option<f64> {
+            self.last
+        }
+        fn state_hash(&self) -> u64 {
+            self.last.map(f64::to_bits).unwrap_or(0)
+        }
+    }
+    impl predsync_core::PredictorBuilder for MyModel {
+        fn build(
+            _spec: &predsync_schema::FieldSchema,
+            _field: &predsync_core::encoder::FieldInfo,
+        ) -> Result<Self, predsync_core::ConfigError> {
+            Ok(Self::default())
+        }
+    }
+
     let temp = TempDir::new("roundtrip");
     let schema_path = temp.root.join("schema.yaml");
     fs::write(&schema_path, custom_schema()).unwrap();
@@ -117,6 +151,29 @@ fn custom_predictor_roundtrip_via_build_rs() {
         .unwrap();
     let generated = fs::read_to_string(out).unwrap();
     assert!(generated.contains("PredictorSet") || generated.contains("MyModel"));
+
+    let parsed = parse_schema(&custom_schema()).unwrap();
+    let mut enc = Encoder::<MyModel>::with_predictors(
+        &parsed.set,
+        0,
+        EncoderConfig {
+            tick_ns: 1,
+            max_resets_per_frame: None,
+        },
+    )
+    .unwrap();
+    let mut dec =
+        Decoder::<MyModel>::with_predictors(&parsed.set, DecoderConfig { resync_n: 3 }).unwrap();
+    let mut buf = vec![0u8; 256];
+    let v = vec![Value::Scalar(Slot::from_f64(1.0))];
+    let info = enc.encode(&v, 1, &mut buf).unwrap();
+    let frame = &buf[..info.len];
+    let decoded = dec.feed(frame).unwrap();
+    assert_eq!(decoded.fields[0].value, Value::Scalar(Slot::from_f64(1.0)));
+    let info2 = enc.encode(&v, 2, &mut buf).unwrap();
+    let frame2 = &buf[..info2.len];
+    let decoded2 = dec.feed(frame2).unwrap();
+    assert_eq!(decoded2.fields[0].value, Value::Scalar(Slot::from_f64(1.0)));
 }
 
 #[test]

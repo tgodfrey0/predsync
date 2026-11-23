@@ -459,7 +459,7 @@ impl<P: PredictorBuilder> Encoder<P> {
         let mut resets_left = u32::from(self.max_resets_per_frame);
         let mut presence = Vec::with_capacity(self.predictors.len());
         for slot in &self.predictors {
-            let field = &self.fields[slot.field_index];
+            let _field = &self.fields[slot.field_index];
             let reset_period = reset_period(&self.message, &self.message.fields[slot.field_index]);
             let refresh_period =
                 refresh_period(&self.message, &self.message.fields[slot.field_index]);

@@ -9,7 +9,7 @@ use crate::{
     crc::crc16,
     encoder::{
         FieldInfo, FieldKind, FinalValue, NumericFinal, PredictorState, Presence, enum_variants,
-        make_field_info, make_predictor, numeric_final, quant_bounds, update_predictor,
+        make_field_info, numeric_final, quant_bounds, update_predictor,
     },
     quant::{deliver, final_value as finalise_value, quantised_value},
     slot::{ScalarType as SlotScalar, Slot},
