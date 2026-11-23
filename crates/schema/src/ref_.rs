@@ -2,7 +2,7 @@
 
 use crate::{ScalarType, SyncDefaults};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldTypeRef<'a> {
     Scalar(ScalarType),
     String,
@@ -41,7 +41,7 @@ pub enum PredictorKindRef<'a> {
     Custom(&'a str),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FieldRef<'a> {
     pub name: &'a str,
     pub ty: FieldTypeRef<'a>,

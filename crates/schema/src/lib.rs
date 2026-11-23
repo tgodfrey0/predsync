@@ -1,6 +1,8 @@
+#![no_std]
+
 //! Schema types shared by the compiler and the core engine.
 
-#![no_std]
+pub mod ref_;
 
 #[cfg(feature="alloc")]
 extern crate alloc;
@@ -42,6 +44,12 @@ impl SchemaSet {
     /// Whether frames carry the optional message-ID byte.
     pub fn id_byte_present(&self) -> bool {
         self.messages.len() > 1
+    }
+
+    /// Borrow as SchemaRef (empty messages placeholder; full conversion requires nested backing storage).
+    /// For generated no-alloc schemas, prefer generated const SchemaRef.
+    pub fn as_schema_ref(&self) -> ref_::SchemaRef<'_> {
+        ref_::SchemaRef { messages: &[] }
     }
 
     /// A deterministic fingerprint of custom predictor declarations.
@@ -139,7 +147,7 @@ impl MessageSchema {
 }
 
 /// Message-level recovery defaults.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyncDefaults {
     pub refresh: Option<u32>,
     pub reset: Option<u32>,

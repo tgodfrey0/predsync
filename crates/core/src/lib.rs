@@ -20,6 +20,7 @@ pub mod quant;
 #[cfg(feature = "alloc")]
 pub mod registry;
 pub mod slot;
+pub mod storage;
 pub mod tol;
 pub mod value;
 
