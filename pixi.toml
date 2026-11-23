@@ -37,6 +37,10 @@ description = "Cross-build the core for thumbv7em-none-eabihf"
 cmd = "cargo build -p predsync-schema --target thumbv7em-none-eabihf"
 description = "Cross-build the schema types for thumbv7em-none-eabihf"
 
+[tasks.generated-embedded-build]
+cmd = "cargo build -p predsync-generated-example --target thumbv7em-none-eabihf"
+description = "Cross-build the no_std generated-wrapper example for thumbv7em-none-eabihf"
+
 [tasks.reference-model]
 cmd = "python tests/reference/run_vectors.py"
 description = "Run every golden vector against the reference model"
@@ -59,7 +63,7 @@ env = { PREDSYNC_TRACES = "full" }
 description = "Run and hash-check all 10,000 deterministic differential traces"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "embedded-build", "schema-embedded-build", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

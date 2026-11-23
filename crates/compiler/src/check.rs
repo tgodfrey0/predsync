@@ -176,7 +176,7 @@ fn set_label(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
-fn yaml_files(path: &Path) -> Result<Vec<PathBuf>, CheckError> {
+pub(crate) fn yaml_files(path: &Path) -> Result<Vec<PathBuf>, CheckError> {
     if path.is_file() {
         return Ok(vec![path.to_owned()]);
     }

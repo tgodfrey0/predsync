@@ -1,9 +1,13 @@
 //! YAML parsing, validation and code generation tools.
 
+pub mod builder;
 pub mod check;
+pub mod codegen;
 pub mod validate;
 pub mod yaml;
 
+pub use builder::Builder;
+pub use codegen::{CodegenError, generate_rust};
 pub use predsync_schema::{
     EnumDef, FieldSchema, FieldType, MessageSchema, ParsedSchema, PredictorKind, PredictorSpec,
     ScalarType, SchemaError, SchemaSet, SyncDefaults, ToleranceMode, ToleranceSpec, Warning,

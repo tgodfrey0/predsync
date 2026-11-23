@@ -1,3 +1,5 @@
+extern crate alloc;
+
 use predsync_compiler::parse_schema;
 use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Value};
 use predsync_generated_example::demo::telemetry::{ID, Mode, Telemetry};
