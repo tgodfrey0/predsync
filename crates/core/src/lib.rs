@@ -21,6 +21,7 @@ pub use decoder::{DecodeError, Decoded, Decoder, DecoderConfig};
 pub use encoder::{
     ConfigError, EncodeError, EncodeInfo, Encoder, EncoderConfig, Plan, PredictorBuilder, Presence,
 };
+pub use predsync_schema::{FieldSchema, PredictorKind};
 pub use slot::{ScalarType, Slot};
 
 /// The trust state of one decoded field.
