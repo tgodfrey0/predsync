@@ -1,5 +1,6 @@
 use predsync_testkit::{
-    all_vector_paths, manifest, run_predictor_trace, run_vector, scenario_paths,
+    all_vector_paths, manifest, run_predictor_trace, run_vector, run_vector_no_alloc,
+    scenario_paths,
 };
 
 #[test]
@@ -24,7 +25,8 @@ fn every_vector_file_matches_reference() {
             run_predictor_trace(path).unwrap_or_else(|error| panic!("{error}"));
             predictor_traces += 1;
         } else {
-            run_vector(path).unwrap_or_else(|error| panic!("{error}"));
+            run_vector(path).unwrap_or_else(|error| panic!("alloc: {error}"));
+            run_vector_no_alloc(path).unwrap_or_else(|error| panic!("no-alloc: {error}"));
             scenarios += 1;
         }
     }

@@ -42,8 +42,8 @@ pub fn generate_rust_with_options(
     let mut root = Vec::new();
     let mut namespaces: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
-    for message in &set.messages {
-        let body = generate_message(message, custom_predictors)?;
+    for (message_index, message) in set.messages.iter().enumerate() {
+        let body = generate_message(message, message_index, set, custom_predictors)?;
         match &message.namespace {
             Some(namespace) => namespaces.entry(snake(namespace)).or_default().push(body),
             None => root.push(body),
@@ -66,6 +66,8 @@ pub fn generate_rust_with_options(
 
 fn generate_message(
     message: &MessageSchema,
+    message_index: usize,
+    set: &SchemaSet,
     custom_predictors: &BTreeMap<String, String>,
 ) -> Result<String, CodegenError> {
     let module = snake(&message.name);
@@ -75,6 +77,10 @@ fn generate_message(
 
     let _ = writeln!(out, "pub mod {module} {{");
     let _ = writeln!(out, "    pub const ID: u8 = {};", message.id);
+    out.push_str(&indent(
+        &generate_schema_ref(message, set, message_index)?,
+        4,
+    ));
     for (index, field) in message.fields.iter().enumerate() {
         let _ = writeln!(
             out,
@@ -103,6 +109,187 @@ fn generate_message(
         4,
     ));
     let _ = writeln!(out, "}}");
+    Ok(out)
+}
+
+fn generate_schema_ref(
+    message: &MessageSchema,
+    set: &SchemaSet,
+    message_index: usize,
+) -> Result<String, CodegenError> {
+    fn scalar_type(scalar: &ScalarType) -> String {
+        format!("predsync_core::schema::ScalarType::{scalar:?}")
+    }
+
+    fn field_type_ref(
+        field: &predsync_schema::FieldSchema,
+        enums: &[EnumDef],
+    ) -> Result<String, CodegenError> {
+        Ok(match &field.ty {
+            FieldType::String => "predsync_core::schema::ref_::FieldTypeRef::String".to_string(),
+            FieldType::List(ScalarType::Enum(_)) => {
+                return Err(CodegenError::Unsupported(
+                    "enum list in borrowed schema".into(),
+                ));
+            }
+            FieldType::List(scalar) => format!(
+                "predsync_core::schema::ref_::FieldTypeRef::List({})",
+                scalar_type(scalar)
+            ),
+            FieldType::Scalar(ScalarType::Enum(name)) => {
+                let count = enums
+                    .iter()
+                    .find(|definition| definition.name == *name)
+                    .map(|definition| definition.variants.len())
+                    .ok_or_else(|| CodegenError::UnknownEnum(name.clone()))?;
+                format!(
+                    "predsync_core::schema::ref_::FieldTypeRef::Enum {{ variant_count: {count} }}"
+                )
+            }
+            FieldType::Scalar(scalar) => format!(
+                "predsync_core::schema::ref_::FieldTypeRef::Scalar({})",
+                scalar_type(scalar)
+            ),
+        })
+    }
+
+    fn predictor_kind_ref(kind: &predsync_schema::PredictorKind) -> Result<String, CodegenError> {
+        Ok(match kind {
+            predsync_schema::PredictorKind::Linear => {
+                "predsync_core::schema::ref_::PredictorKindRef::Linear".to_string()
+            }
+            predsync_schema::PredictorKind::Quadratic => {
+                "predsync_core::schema::ref_::PredictorKindRef::Quadratic".to_string()
+            }
+            predsync_schema::PredictorKind::Cubic => {
+                "predsync_core::schema::ref_::PredictorKindRef::Cubic".to_string()
+            }
+            predsync_schema::PredictorKind::HoldLast => {
+                "predsync_core::schema::ref_::PredictorKindRef::HoldLast".to_string()
+            }
+            predsync_schema::PredictorKind::Custom(name) => {
+                format!("predsync_core::schema::ref_::PredictorKindRef::Custom({name:?})")
+            }
+        })
+    }
+
+    let mut out = String::new();
+    for (index, field) in message.fields.iter().enumerate() {
+        let predictor = match &field.predictor {
+            Some(spec) => format!(
+                "Some(predsync_core::schema::ref_::PredictorRef {{ kind: {}, window: {:?} }})",
+                predictor_kind_ref(&spec.kind)?,
+                spec.window
+            ),
+            None => "None".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "const FIELD_REF_{index}: predsync_core::schema::ref_::FieldRef<'static> = predsync_core::schema::ref_::FieldRef {{"
+        );
+        let _ = writeln!(out, "    name: {:?},", field.name);
+        let _ = writeln!(out, "    ty: {},", field_type_ref(field, &message.enums)?);
+        let _ = writeln!(out, "    quantise: {:?},", field.quantise);
+        let _ = writeln!(out, "    range: {:?},", field.range);
+        let _ = writeln!(out, "    predictor: {predictor},");
+        let _ = writeln!(
+            out,
+            "    tolerance_abs: {:?},",
+            field.tolerance.as_ref().and_then(|t| t.abs)
+        );
+        let _ = writeln!(
+            out,
+            "    tolerance_rel: {:?},",
+            field.tolerance.as_ref().and_then(|t| t.rel)
+        );
+        let _ = writeln!(
+            out,
+            "    tolerance_mode: predsync_core::schema::ToleranceMode::{:?},",
+            field
+                .tolerance
+                .as_ref()
+                .map(|t| t.mode)
+                .unwrap_or(predsync_schema::ToleranceMode::All)
+        );
+        let _ = writeln!(
+            out,
+            "    refresh: {:?},",
+            field.refresh.map(|value| value as u16)
+        );
+        let _ = writeln!(
+            out,
+            "    reset: {:?},",
+            field.reset.map(|value| value as u16)
+        );
+        let _ = writeln!(out, "    max_len: {:?},", field.max_len);
+        let _ = writeln!(out, "}};");
+    }
+
+    let _ = writeln!(
+        out,
+        "pub const SCHEMA_REF: predsync_core::schema::ref_::SchemaRef<'static> = predsync_core::schema::ref_::SchemaRef {{"
+    );
+    let _ = writeln!(
+        out,
+        "    messages: predsync_core::schema::ref_::RefList::Borrowed(&["
+    );
+    let _ = writeln!(out, "        predsync_core::schema::ref_::MessageRef {{");
+    let _ = writeln!(out, "            name: {:?},", message.name);
+    let _ = writeln!(out, "            id: {},", message.id);
+    match message.sync {
+        Some(sync) => {
+            let _ = writeln!(
+                out,
+                "            sync: Some(predsync_core::schema::SyncDefaults {{"
+            );
+            let _ = writeln!(out, "                refresh: {:?},", sync.refresh);
+            let _ = writeln!(out, "                reset: {:?},", sync.reset);
+            let _ = writeln!(
+                out,
+                "                max_resets_per_frame: {:?},",
+                sync.max_resets_per_frame
+            );
+            let _ = writeln!(out, "            }}),");
+        }
+        None => {
+            let _ = writeln!(out, "            sync: None,");
+        }
+    }
+    let _ = writeln!(
+        out,
+        "            fields: predsync_core::schema::ref_::RefList::Borrowed(&["
+    );
+    for index in 0..message.fields.len() {
+        let _ = writeln!(out, "                FIELD_REF_{index},");
+    }
+    let _ = writeln!(out, "            ]),");
+    let _ = writeln!(out, "        }},");
+    let _ = writeln!(out, "    ]),");
+    let _ = writeln!(out, "}};");
+
+    let set_ref = set.as_schema_ref();
+    let layout = predsync_schema::try_storage_layout(&set_ref, message_index)
+        .map_err(|error| CodegenError::Unsupported(format!("storage layout: {error:?}")))?;
+    let _ = writeln!(
+        out,
+        "pub const STORAGE_LAYOUT: predsync_core::storage::StorageLayout = predsync_core::storage::StorageLayout {{"
+    );
+    let _ = writeln!(out, "    field_count: {},", layout.field_count);
+    let _ = writeln!(out, "    predictor_count: {},", layout.predictor_count);
+    let _ = writeln!(
+        out,
+        "    opaque_words_per_state: {},",
+        layout.opaque_words_per_state
+    );
+    let _ = writeln!(
+        out,
+        "    opaque_bytes_per_state: {},",
+        layout.opaque_bytes_per_state
+    );
+    let _ = writeln!(out, "    staging_words: {},", layout.staging_words);
+    let _ = writeln!(out, "    staging_bytes: {},", layout.staging_bytes);
+    let _ = writeln!(out, "    presence_bytes: {},", layout.presence_bytes);
+    let _ = writeln!(out, "}};");
     Ok(out)
 }
 
@@ -186,6 +373,7 @@ fn generate_predictor_set(
         return Ok(out);
     }
     let _ = writeln!(out, "#[derive(Debug)]");
+    let _ = writeln!(out, "#[allow(clippy::large_enum_variant)]");
     let _ = writeln!(out, "pub enum PredictorSet {{");
     for (vname, ty, _) in &variants {
         let _ = writeln!(out, "    {vname}({ty}),");
@@ -245,7 +433,7 @@ fn generate_predictor_set(
     );
     let _ = writeln!(
         out,
-        "    fn build(spec: &predsync_core::FieldSchema, field: &predsync_core::encoder::FieldInfo, _ctx: &predsync_core::encoder::BuildCtx<'_>) -> Result<Self, predsync_core::ConfigError> {{"
+        "    fn build(spec: &predsync_core::schema::ref_::FieldRef<'_>, field: &predsync_core::encoder::FieldInfo, _ctx: &predsync_core::encoder::BuildCtx<'_>) -> Result<Self, predsync_core::ConfigError> {{"
     );
     let _ = writeln!(out, "        let _ = field;");
     let _ = writeln!(
@@ -263,21 +451,21 @@ fn generate_predictor_set(
             predsync_schema::PredictorKind::Linear => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_core::PredictorKind::Linear) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::LinearPredictor::new(window))),",
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::Linear) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::LinearPredictor::new(window))),",
                     f.name
                 );
             }
             predsync_schema::PredictorKind::Quadratic => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_core::PredictorKind::Quadratic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::QuadraticPredictor::new(window))),",
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::Quadratic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::QuadraticPredictor::new(window))),",
                     f.name
                 );
             }
             predsync_schema::PredictorKind::Cubic => {
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_core::PredictorKind::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
                     f.name
                 );
             }
@@ -289,7 +477,7 @@ fn generate_predictor_set(
                 };
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_core::PredictorKind::HoldLast) if spec.name == {:?} => Ok(Self::{vname}({ctor})),",
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::HoldLast) if spec.name == {:?} => Ok(Self::{vname}({ctor})),",
                     f.name
                 );
             }
@@ -300,7 +488,7 @@ fn generate_predictor_set(
                     .unwrap_or_else(|| "predsync_core::predictor::HoldLastPredictor".to_string());
                 let _ = writeln!(
                     out,
-                    "            Some(predsync_core::PredictorKind::Custom(n)) if n == {:?} && spec.name == {:?} => Ok(Self::{vname}(<{path} as Default>::default())),",
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::Custom(n)) if n == {:?} && spec.name == {:?} => Ok(Self::{vname}(<{path} as Default>::default())),",
                     name, f.name
                 );
             }
@@ -350,6 +538,112 @@ fn generate_predictor_set(
             let _ = writeln!(out, "            Self::{vname}(p) => p.update(value),");
         } else {
             let _ = writeln!(out, "            Self::{vname}(_) => {{}},");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn configure_opaque_pool(&mut self, word_off: usize, byte_off: usize) {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.configure_opaque_pool(word_off, byte_off),"
+            );
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => {{}},");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn opaque_state_hash(&self, words: &[u64], bytes: &[u8]) -> u64 {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.state_hash_pool(words, bytes),"
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => predsync_core::predictor::Predictor::state_hash(p),"
+            );
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn predict_opaque_ref<'o>(&self, words: &'o [u64], bytes: &'o [u8]) -> Option<predsync_core::opaque::OpaqueRef<'o>> {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.as_ref(words, bytes),"
+            );
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => None,");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn matches_opaque_ref(&self, value: predsync_core::opaque::OpaqueRef<'_>, words: &[u64], bytes: &[u8]) -> bool {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.matches_ref(value, words, bytes),"
+            );
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => false,");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn update_opaque_ref(&mut self, value: predsync_core::opaque::OpaqueRef<'_>, words: &mut [u64], bytes: &mut [u8]) -> bool {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.update_ref(value, words, bytes),"
+            );
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => true,");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "#[cfg(feature = \"alloc\")]");
+    let _ = writeln!(
+        out,
+        "    fn predict_opaque_value(&self, words: &[u64], bytes: &[u8]) -> Option<predsync_core::Value> {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(
+                out,
+                "            Self::{vname}(p) => p.predict_value(words, bytes),"
+            );
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => None,");
         }
     }
     let _ = writeln!(out, "        }}");

@@ -79,6 +79,12 @@ Decision: add an object-safe `Predictor` trait with `reset`, `update(t, x)`, `pr
 
 Decision: do not keep two parallel implementations. Make core encode/decode logic work on caller-provided storage (slices and fixed arrays); existing alloc API (`Value`, `Vec<FieldOut>`, `Plan`, etc.) becomes a thin wrapper over it. Add a differential test asserting alloc and bounded builds produce byte-identical frames. Size no-alloc storage from compile-time constants: `MAX_FIELDS`, schema per-field `max_len`, and maximum predictor window; compiler-generated per-schema types carry them. Use `heapless::Vec<Slot, N>` and `heapless::String<N>` for bounded `Value`, as allowed by M13. Keep the public alloc API unchanged. `core_builds_without_alloc_for_thumbv7em` must build with no `alloc` feature at all (the existing thumb build uses `--no-default-features --features alloc` and does not prove the no-alloc claim).
 
+### M13c: Canonical opaque state and decoder staging
+
+Decision: the single engine stores opaque values in one canonical form: strings as byte length plus bytes, and enum/bool/list elements as one `u64` slot each. Quantised numerics retain integer `q`; unquantised numerics retain raw wire bits. Equality is plain `u64`/byte equality and the state hash is FNV64 over `(len, words)`, so the new representation reproduces every existing `OpaqueHoldLast` hash and frame byte. Encoder and decoder use the same form.
+
+The decoder parses into caller-provided staging pools before mutating persistent state. Because predicted opaque views must remain valid while persistent opaque pools are overwritten, staging is split into a parse half and an output half; views are copied into the output half before persistent mutation. `StorageLayout`/`required_storage` therefore report roughly twice the persistent opaque storage as staging. The generated `STORAGE_LAYOUT` is the authoritative size, and a schema with `max_len = 65535` may need correspondingly large caller buffers. The uniform `Reset -> since_refresh=1` change is deliberately not part of M13c; it remains a separate post-M13c commit so current bytes and hashes stay unchanged here.
+
 ### M13a/c: Generated PredictorSet enum
 
 Decision: make encoder and decoder generic over `P: Predictor`, replacing the closed `PredictorState` enum. The generated schema-specific enum (built-ins plus registered custom variants) is the no-alloc instance; `Box<dyn Predictor>` from the registry is the alloc instance.

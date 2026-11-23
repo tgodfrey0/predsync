@@ -11,6 +11,7 @@ extern crate alloc;
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
+#[cfg(feature = "alloc")]
 use core::fmt;
 
 /// Maximum number of fields in one message.
@@ -32,14 +33,115 @@ pub struct StorageLayout {
     pub presence_bytes: usize,
 }
 impl StorageLayout {
-    pub fn total_opaque_words(&self) -> usize {
+    pub const fn total_opaque_words(&self) -> usize {
         self.opaque_words_per_state
             .saturating_add(self.staging_words)
     }
-    pub fn total_opaque_bytes(&self) -> usize {
+    pub const fn total_opaque_bytes(&self) -> usize {
         self.opaque_bytes_per_state
             .saturating_add(self.staging_bytes)
     }
+}
+
+/// Why a schema cannot be sized into fixed storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageError {
+    /// The requested message does not exist.
+    MessageNotFound,
+    /// A string or list field has no `max_len`.
+    MissingMaxLen,
+    /// The accumulated requirements overflowed `usize`.
+    TooLarge,
+}
+
+/// Compute the fixed storage needed by one message from a borrowed schema.
+pub fn try_storage_layout(
+    schema: &ref_::SchemaRef<'_>,
+    message_index: usize,
+) -> Result<StorageLayout, StorageError> {
+    let msg = schema
+        .messages
+        .as_slice()
+        .get(message_index)
+        .ok_or(StorageError::MessageNotFound)?;
+    let mut layout = StorageLayout {
+        field_count: msg.fields.as_slice().len(),
+        ..Default::default()
+    };
+
+    for field in msg.fields.as_slice() {
+        let is_opaque = match &field.ty {
+            ref_::FieldTypeRef::String
+            | ref_::FieldTypeRef::List(_)
+            | ref_::FieldTypeRef::Enum { .. }
+            | ref_::FieldTypeRef::EnumNamed(_) => true,
+            ref_::FieldTypeRef::Scalar(scalar) => !scalar.is_numeric(),
+        };
+        let has_predictor = field.predictor.is_some();
+        if has_predictor {
+            layout.predictor_count = layout
+                .predictor_count
+                .checked_add(1)
+                .ok_or(StorageError::TooLarge)?;
+        }
+        let cap = match &field.ty {
+            ref_::FieldTypeRef::String | ref_::FieldTypeRef::List(_) => Some(usize::from(
+                field.max_len.ok_or(StorageError::MissingMaxLen)?,
+            )),
+            _ => None,
+        };
+        if has_predictor && is_opaque {
+            match cap {
+                Some(bytes) if matches!(&field.ty, ref_::FieldTypeRef::String) => {
+                    layout.opaque_bytes_per_state = layout
+                        .opaque_bytes_per_state
+                        .checked_add(bytes)
+                        .ok_or(StorageError::TooLarge)?;
+                }
+                Some(words) => {
+                    layout.opaque_words_per_state = layout
+                        .opaque_words_per_state
+                        .checked_add(words)
+                        .ok_or(StorageError::TooLarge)?;
+                }
+                None => {
+                    layout.opaque_words_per_state = layout
+                        .opaque_words_per_state
+                        .checked_add(1)
+                        .ok_or(StorageError::TooLarge)?;
+                }
+            }
+        }
+        match (&field.ty, cap) {
+            (ref_::FieldTypeRef::String, Some(bytes)) => {
+                layout.staging_bytes = layout
+                    .staging_bytes
+                    .checked_add(bytes)
+                    .ok_or(StorageError::TooLarge)?;
+            }
+            (ref_::FieldTypeRef::List(_), Some(words)) => {
+                layout.staging_words = layout
+                    .staging_words
+                    .checked_add(words)
+                    .ok_or(StorageError::TooLarge)?;
+            }
+            _ => {}
+        }
+    }
+    layout.staging_words = layout
+        .staging_words
+        .checked_mul(2)
+        .ok_or(StorageError::TooLarge)?;
+    layout.staging_bytes = layout
+        .staging_bytes
+        .checked_mul(2)
+        .ok_or(StorageError::TooLarge)?;
+    layout.presence_bytes = layout
+        .predictor_count
+        .checked_mul(2)
+        .ok_or(StorageError::TooLarge)?
+        .div_ceil(8);
+    Ok(layout)
 }
 /// Maximum string or list length.
 pub const MAX_LEN: u16 = u16::MAX;
@@ -68,47 +170,90 @@ impl SchemaSet {
         self.messages.len() > 1
     }
 
-    /// Borrow as SchemaRef (empty messages placeholder; full conversion requires nested backing storage).
-    /// For generated no-alloc schemas, prefer generated const SchemaRef.
+    /// Borrow this schema set as a `SchemaRef`.
+    ///
+    /// The nested field/message lists are built in owned alloc storage, while
+    /// all names and numeric properties borrow directly from `self`. Generated
+    /// no-alloc schemas should expose a const `SchemaRef` with borrowed lists.
     pub fn as_schema_ref(&self) -> ref_::SchemaRef<'_> {
-        // Best-effort: empty for now; callers should use storage_layout on SchemaSet.
-        // Full borrowed conversion requires mapping owned FieldType to FieldTypeRef.
-        ref_::SchemaRef { messages: &[] }
+        use ref_::{FieldRef, FieldTypeRef, MessageRef, PredictorKindRef, PredictorRef, RefList};
+
+        fn field_type<'a>(message: &'a MessageSchema, ty: &'a FieldType) -> FieldTypeRef<'a> {
+            match ty {
+                FieldType::Scalar(ScalarType::Enum(name)) => {
+                    let count = message
+                        .enums
+                        .iter()
+                        .find(|definition| definition.name == *name)
+                        .map(|definition| definition.variants.len() as u16)
+                        .unwrap_or(0);
+                    if count == 0 {
+                        FieldTypeRef::EnumNamed(name.as_str())
+                    } else {
+                        FieldTypeRef::Enum {
+                            variant_count: count,
+                        }
+                    }
+                }
+                FieldType::Scalar(scalar) => FieldTypeRef::Scalar(scalar.clone()),
+                FieldType::String => FieldTypeRef::String,
+                FieldType::List(scalar) => FieldTypeRef::List(scalar.clone()),
+            }
+        }
+
+        fn predictor_kind(kind: &PredictorKind) -> PredictorKindRef<'_> {
+            match kind {
+                PredictorKind::Linear => PredictorKindRef::Linear,
+                PredictorKind::Quadratic => PredictorKindRef::Quadratic,
+                PredictorKind::Cubic => PredictorKindRef::Cubic,
+                PredictorKind::HoldLast => PredictorKindRef::HoldLast,
+                PredictorKind::Custom(name) => PredictorKindRef::Custom(name.as_str()),
+            }
+        }
+
+        let messages = self
+            .messages
+            .iter()
+            .map(|message| MessageRef {
+                name: message.name.as_str(),
+                id: message.id,
+                sync: message.sync,
+                fields: RefList::Owned(
+                    message
+                        .fields
+                        .iter()
+                        .map(|field| FieldRef {
+                            name: field.name.as_str(),
+                            ty: field_type(message, &field.ty),
+                            quantise: field.quantise,
+                            range: field.range,
+                            predictor: field.predictor.as_ref().map(|spec| PredictorRef {
+                                kind: predictor_kind(&spec.kind),
+                                window: spec.window,
+                            }),
+                            tolerance_abs: field.tolerance.as_ref().and_then(|t| t.abs),
+                            tolerance_rel: field.tolerance.as_ref().and_then(|t| t.rel),
+                            tolerance_mode: field
+                                .tolerance
+                                .as_ref()
+                                .map(|t| t.mode)
+                                .unwrap_or(ToleranceMode::All),
+                            refresh: field.refresh.map(|value| value as u16),
+                            reset: field.reset.map(|value| value as u16),
+                            max_len: field.max_len,
+                        })
+                        .collect(),
+                ),
+            })
+            .collect();
+        ref_::SchemaRef {
+            messages: RefList::Owned(messages),
+        }
     }
 
     /// Compute storage layout for a message (alloc convenience).
     pub fn storage_layout(&self, message_index: usize) -> Option<StorageLayout> {
-        let msg = self.messages.get(message_index)?;
-        let mut layout = StorageLayout {
-            field_count: msg.fields.len(),
-            ..Default::default()
-        };
-        for field in &msg.fields {
-            let is_opaque = matches!(
-                field.ty,
-                FieldType::String
-                    | FieldType::List(_)
-                    | FieldType::Scalar(ScalarType::Bool | ScalarType::Enum(_))
-            );
-            if field.predictor.is_some() {
-                layout.predictor_count += 1;
-                if is_opaque {
-                    match &field.ty {
-                        FieldType::String => {
-                            layout.opaque_bytes_per_state += field.max_len.unwrap_or(0) as usize
-                        }
-                        FieldType::List(_) => {
-                            layout.opaque_words_per_state += field.max_len.unwrap_or(0) as usize
-                        }
-                        _ => layout.opaque_words_per_state += 1,
-                    }
-                }
-            }
-        }
-        layout.staging_words = layout.opaque_words_per_state;
-        layout.staging_bytes = layout.opaque_bytes_per_state;
-        layout.presence_bytes = layout.predictor_count.saturating_mul(2).div_ceil(8);
-        Some(layout)
+        try_storage_layout(&self.as_schema_ref(), message_index).ok()
     }
 
     /// A deterministic fingerprint of custom predictor declarations.

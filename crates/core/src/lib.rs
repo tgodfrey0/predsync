@@ -1,12 +1,11 @@
 #![no_std]
 
+#[cfg(feature = "alloc")]
 extern crate alloc;
 
 pub mod bits;
 pub mod crc;
-#[cfg(feature = "alloc")]
 pub mod decoder;
-#[cfg(feature = "alloc")]
 pub mod encoder;
 pub mod hash;
 pub mod managed;
@@ -21,12 +20,18 @@ pub mod tol;
 pub mod value;
 
 #[cfg(feature = "alloc")]
-pub use decoder::{DecodeError, Decoded, Decoder, DecoderConfig};
+pub use decoder::Decoded;
+pub use decoder::Decoder;
+pub use decoder::{DecodeError, DecoderConfig};
+pub use encoder::Encoder;
 #[cfg(feature = "alloc")]
-pub use encoder::{ConfigError, Encoder, Plan};
+pub use encoder::Plan;
+pub use encoder::{
+    ConfigError, EncodeError, EncodeInfo, EncoderConfig, PredictorBuilder, Presence,
+};
 #[cfg(feature = "alloc")]
-pub use encoder::{EncodeError, EncodeInfo, EncoderConfig, PredictorBuilder, Presence};
-pub use predsync_schema::PredictorKind;
+pub use predsync_schema::FieldSchema;
+pub use predsync_schema::{self as schema, PredictorKind};
 #[cfg(feature = "alloc")]
 pub use registry::PredictorRegistry;
 pub use slot::{ScalarType, Slot};

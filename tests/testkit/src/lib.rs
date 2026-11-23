@@ -7,8 +7,16 @@ use predsync_compiler::parse_schema;
 use predsync_core::predictor::{
     CubicPredictor, HoldLastPredictor, LinearPredictor, QuadraticPredictor,
 };
+use predsync_core::storage::try_required_storage;
 use predsync_core::{
-    DecodeError, Decoded, Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Validity, Value,
+    DecodeError, Decoded, Decoder, DecoderConfig, Encoder, EncoderConfig, FieldOut, Presence, Slot,
+    Validity, Value, ValueRef,
+    decoder::{
+        DecodedBuf, DecodedBufStorage, DecodedField, DecodedValue, DecoderMessageStorage,
+        DecoderStorage, FieldState, ParsedBuf, StagedFinal,
+    },
+    encoder::{EncoderStorage, FieldInfo, FinalValue, PlanBuf},
+    managed::ManagedSlice,
 };
 use predsync_schema::{FieldType, MessageSchema, ScalarType as SchemaScalar};
 use std::{
@@ -564,7 +572,14 @@ fn sha256(data: &[u8]) -> [u8; 32] {
 pub fn run_vector(path: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let vector = json(&text).map_err(|error| format!("{}: {error}", path.display()))?;
-    run_object(&vector, &path.display().to_string())
+    run_object(&vector, &path.display().to_string(), false)
+}
+
+/// Run one committed vector through the borrowed-storage (`with_storage`) engine.
+pub fn run_vector_no_alloc(path: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let vector = json(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    run_object(&vector, &path.display().to_string(), true)
 }
 
 /// Run one committed predictor trace through the Rust predictor implementations.
@@ -671,6 +686,15 @@ fn check_prediction(label: &str, t: u64, expected: f64, got: Option<f64>) -> Res
 
 /// Run one generated trace line through the Rust encoder and decoder.
 pub fn run_trace_line(line: &str) -> Result<(), String> {
+    run_trace_line_with(line, false)
+}
+
+/// Run one generated trace line through the borrowed-storage engine.
+pub fn run_trace_line_no_alloc(line: &str) -> Result<(), String> {
+    run_trace_line_with(line, true)
+}
+
+fn run_trace_line_with(line: &str, bounded: bool) -> Result<(), String> {
     let vector = json(line).map_err(|error| format!("generated trace: {error}"))?;
     let label = match (vector.get("seed"), vector.get("scenario")) {
         (Ok(seed), Ok(scenario)) => format!(
@@ -680,10 +704,79 @@ pub fn run_trace_line(line: &str) -> Result<(), String> {
         ),
         _ => "generated trace".into(),
     };
-    run_object(&vector, &label)
+    run_object(&vector, &label, bounded)
 }
 
-fn run_object(vector: &Json, label: &str) -> Result<(), String> {
+fn make_encoder(
+    set: &predsync_schema::SchemaSet,
+    message_index: usize,
+    cfg: EncoderConfig,
+    bounded: bool,
+) -> Result<Encoder<'static>, String> {
+    if !bounded {
+        return Encoder::new(set, message_index, cfg).map_err(|error| format!("{error:?}"));
+    }
+    let schema = set.as_schema_ref();
+    let layout = try_required_storage(&schema, message_index)
+        .map_err(|error| format!("storage layout: {error:?}"))?;
+    let storage = EncoderStorage {
+        fields: ManagedSlice::owned(vec![FieldInfo::default(); layout.field_count]),
+        pred_indices: ManagedSlice::owned(vec![0usize; layout.field_count]),
+        field_to_pred: ManagedSlice::owned(vec![None; layout.field_count]),
+        predictors: ManagedSlice::owned((0..layout.predictor_count).map(|_| None).collect()),
+        predictor_fields: ManagedSlice::owned(vec![0usize; layout.predictor_count]),
+        since_refresh: ManagedSlice::owned(vec![0u64; layout.predictor_count]),
+        since_reset: ManagedSlice::owned(vec![0u64; layout.predictor_count]),
+        opaque_words: ManagedSlice::owned(vec![0u64; layout.opaque_words_per_state]),
+        opaque_bytes: ManagedSlice::owned(vec![0u8; layout.opaque_bytes_per_state]),
+    };
+    Encoder::with_storage(&schema, message_index, cfg, None, storage)
+        .map_err(|error| format!("{error:?}"))
+}
+
+fn make_decoder(
+    set: &predsync_schema::SchemaSet,
+    cfg: DecoderConfig,
+    bounded: bool,
+) -> Result<Decoder<'static>, String> {
+    if !bounded {
+        return Decoder::new(set, cfg).map_err(|error| format!("{error:?}"));
+    }
+    let schema = set.as_schema_ref();
+    let mut messages = Vec::new();
+    for (message_index, message) in schema.messages.as_slice().iter().enumerate() {
+        let layout = try_required_storage(&schema, message_index)
+            .map_err(|error| format!("storage layout: {error:?}"))?;
+        messages.push(DecoderMessageStorage {
+            fields: ManagedSlice::owned(vec![FieldInfo::default(); layout.field_count]),
+            pred_indices: ManagedSlice::owned(vec![0usize; layout.field_count]),
+            field_to_pred: ManagedSlice::owned(vec![None; layout.field_count]),
+            predictors: ManagedSlice::owned((0..layout.predictor_count).map(|_| None).collect()),
+            states: ManagedSlice::owned(vec![FieldState::Unknown; layout.predictor_count]),
+            opaque_words: ManagedSlice::owned(vec![0u64; layout.opaque_words_per_state]),
+            opaque_bytes: ManagedSlice::owned(vec![0u8; layout.opaque_bytes_per_state]),
+            staging_words: ManagedSlice::owned(vec![0u64; layout.staging_words]),
+            staging_bytes: ManagedSlice::owned(vec![0u8; layout.staging_bytes]),
+            expected_seq: 0,
+            last_wire_ticks: None,
+            last_t: None,
+            stale_run: 0,
+            last_stale_seq: 0,
+            message_id: message.id,
+        });
+    }
+    Decoder::with_storage(
+        &schema,
+        cfg,
+        None,
+        DecoderStorage {
+            messages: ManagedSlice::owned(messages),
+        },
+    )
+    .map_err(|error| format!("{error:?}"))
+}
+
+fn run_object(vector: &Json, label: &str, bounded: bool) -> Result<(), String> {
     let yaml = vector.get("schema_yaml")?.as_str()?;
     let set = parse_schema(yaml)
         .map_err(|error| format!("{label}: schema parse failed: {error:?}"))?
@@ -699,9 +792,9 @@ fn run_object(vector: &Json, label: &str) -> Result<(), String> {
     let decoder_cfg = DecoderConfig {
         resync_n: vector.get("decoder")?.get("resync_n")?.as_u64()? as u8,
     };
-    let mut encoder = Encoder::new(&set, 0, encoder_cfg)
+    let mut encoder = make_encoder(&set, 0, encoder_cfg, bounded)
         .map_err(|error| format!("{label}: encoder config: {error:?}"))?;
-    let mut decoder = Decoder::new(&set, decoder_cfg)
+    let mut decoder = make_decoder(&set, decoder_cfg, bounded)
         .map_err(|error| format!("{label}: decoder config: {error:?}"))?;
 
     let steps = vector.get("steps")?.as_array()?;
@@ -712,16 +805,20 @@ fn run_object(vector: &Json, label: &str) -> Result<(), String> {
     for (index, step) in steps.iter().enumerate() {
         let op = step.get("op")?.as_str()?;
         match op {
-            "encode" => run_encode_step(label, index, step, &set, &mut encoder, &mut frames)?,
+            "encode" => {
+                run_encode_step(label, index, step, &set, &mut encoder, &mut frames, bounded)?
+            }
             "deliver" | "feed_hex" => run_feed_step(
                 label,
                 index,
                 step,
                 op,
+                &set,
                 &frames,
                 &mut decoder,
                 &mut last_decoded,
                 &mut last_error,
+                bounded,
             )?,
             "expect_decoded" => check_decoded(
                 label,
@@ -746,6 +843,7 @@ fn run_encode_step(
     set: &predsync_schema::SchemaSet,
     encoder: &mut Encoder,
     frames: &mut [Option<Vec<u8>>],
+    bounded: bool,
 ) -> Result<(), String> {
     let message = &set.messages[0];
     let values = values_for(message, step.get("values")?.as_array()?)?;
@@ -756,10 +854,28 @@ fn run_encode_step(
     let mut out = vec![0u8; capacity];
     let expect = step.get("expect")?;
 
+    let layout = try_required_storage(&set.as_schema_ref(), 0)
+        .map_err(|error| format!("storage layout: {error:?}"))?;
+    let refs: Vec<ValueRef<'_>> = values.iter().map(Value::as_ref).collect();
+    let mut presence = vec![Presence::Predicted; layout.predictor_count];
+    let mut finals: Vec<Option<FinalValue<'_>>> = vec![None; layout.field_count];
+    let mut plan = PlanBuf {
+        presence: &mut presence,
+        finals: &mut finals,
+        len: 0,
+        t: 0,
+        generation: 0,
+    };
+    let encode_result = if bounded {
+        encoder
+            .plan_into(&refs, now_ns, &mut plan)
+            .and_then(|_| encoder.commit_into(&plan, &mut out))
+    } else {
+        encoder.encode(&values, now_ns, &mut out)
+    };
+
     if let Some(expected) = expect.optional("error")? {
-        let error = encoder
-            .encode(&values, now_ns, &mut out)
-            .expect_err("expected an encode error");
+        let error = encode_result.expect_err("expected an encode error");
         let actual = format!("{error:?}");
         let wanted = expected.as_str()?;
         if actual != wanted {
@@ -771,8 +887,7 @@ fn run_encode_step(
         return Ok(());
     }
 
-    let info = encoder
-        .encode(&values, now_ns, &mut out)
+    let info = encode_result
         .map_err(|error| format!("{label} step {index}: unexpected encode error {error:?}"))?;
     let frame = out[..info.len].to_vec();
     frames[index] = Some(frame.clone());
@@ -810,19 +925,18 @@ fn run_encode_step(
 
     if let Some(expected) = expect.optional("bound_applies")? {
         let expected = expected.as_array()?;
-        if expected.len() != info.bound_applies.len() {
+        if expected.len() > 64 {
             return Err(format!(
-                "{label} step {index}: bound_applies length expected {}, got {}",
-                expected.len(),
-                info.bound_applies.len()
+                "{label} step {index}: bound_applies length {} exceeds 64",
+                expected.len()
             ));
         }
         for (field_index, value) in expected.iter().enumerate() {
-            if info.bound_applies[field_index] != value.as_bool()? {
+            if info.bound_applies(field_index) != value.as_bool()? {
                 return Err(format!(
                     "{label} step {index}: bound_applies[{field_index}] expected {}, got {}",
                     value.as_bool()?,
-                    info.bound_applies[field_index]
+                    info.bound_applies(field_index)
                 ));
             }
         }
@@ -836,10 +950,12 @@ fn run_feed_step(
     index: usize,
     step: &Json,
     op: &str,
+    set: &predsync_schema::SchemaSet,
     frames: &[Option<Vec<u8>>],
     decoder: &mut Decoder,
     last_decoded: &mut Option<Decoded>,
     last_error: &mut Option<DecodeError>,
+    bounded: bool,
 ) -> Result<(), String> {
     let frame = if op == "deliver" {
         let from = step.get("from_step")?.as_u64()? as usize;
@@ -854,9 +970,39 @@ fn run_feed_step(
 
     *last_decoded = None;
     *last_error = None;
-    match decoder.feed(&frame) {
-        Ok(decoded) => *last_decoded = Some(decoded),
-        Err(error) => *last_error = Some(error),
+    if bounded {
+        let layout = try_required_storage(&set.as_schema_ref(), 0)
+            .map_err(|error| format!("storage layout: {error:?}"))?;
+        let field_count = layout.field_count;
+        let pred_count = layout.predictor_count;
+        let mut presence = vec![Presence::Predicted; pred_count];
+        let mut finals: Vec<Option<StagedFinal>> = vec![None; field_count];
+        let mut outputs = vec![
+            DecodedField {
+                validity: Validity::Unknown,
+                value: DecodedValue::Scalar(Slot(0)),
+            };
+            field_count
+        ];
+        let mut parsed = ParsedBuf {
+            message_index: 0,
+            seq: 0,
+            wire_ticks: 0,
+            presence: &mut presence,
+            finals: &mut finals,
+        };
+        let mut out = DecodedBufStorage {
+            fields: &mut outputs,
+        };
+        match decoder.decode_into(&frame, &mut parsed, &mut out) {
+            Ok(decoded) => *last_decoded = Some(owned_decoded(decoded)),
+            Err(error) => *last_error = Some(error),
+        }
+    } else {
+        match decoder.feed(&frame) {
+            Ok(decoded) => *last_decoded = Some(decoded),
+            Err(error) => *last_error = Some(error),
+        }
     }
 
     if let Some(expect) = step.optional("expect")? {
@@ -878,6 +1024,30 @@ fn run_feed_step(
         }
     }
     Ok(())
+}
+
+fn owned_decoded(decoded: DecodedBuf<'_>) -> Decoded {
+    Decoded {
+        message_index: decoded.message_index,
+        fields: decoded
+            .fields
+            .iter()
+            .map(|field| FieldOut {
+                validity: field.validity,
+                value: match field.value {
+                    DecodedValue::Scalar(slot) => Value::Scalar(slot),
+                    DecodedValue::Str(bytes) => {
+                        Value::Str(String::from_utf8_lossy(bytes).into_owned())
+                    }
+                    DecodedValue::ListWords(words) => {
+                        Value::List(words.iter().copied().map(Slot).collect())
+                    }
+                },
+            })
+            .collect(),
+        missed: decoded.missed,
+        resynced: decoded.resynced,
+    }
 }
 
 fn check_decoded(

@@ -35,6 +35,15 @@ description = "Build all workspace crates"
 cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf"
 description = "Cross-build the core for thumbv7em-none-eabihf with no alloc"
 
+[tasks.no-alloc-entry-tests]
+cmd = "cargo test -p predsync-core --test bounded_alloc"
+description = "Prove alloc/bounded byte identity and zero steady-state allocations through fixed storage"
+
+[tasks.no-alloc-stack-usage]
+env = { RUSTC_BOOTSTRAP = "1", RUSTFLAGS = "-Z emit-stack-sizes=yes -C save-temps" }
+cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf && python tools/log_stack_usage.py"
+description = "Build the true no-alloc thumb target and log core stack usage to docs/no_alloc_stack_usage.txt"
+
 [tasks.schema-embedded-build]
 cmd = "cargo build -p predsync-schema --target thumbv7em-none-eabihf"
 description = "Cross-build the schema types for thumbv7em-none-eabihf"
@@ -92,7 +101,7 @@ cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
 description = "Build the manylinux-compatible abi3 wheel"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "c-header-check", "c-abi", "python-tests", "embedded-build", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "reference-tests", "reference-model"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

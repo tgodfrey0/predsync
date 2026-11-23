@@ -133,7 +133,7 @@ fn custom_predictor_roundtrip_via_build_rs() {
     }
     impl predsync_core::PredictorBuilder for MyModel {
         fn build(
-            _spec: &predsync_schema::FieldSchema,
+            _spec: &predsync_core::schema::ref_::FieldRef<'_>,
             _field: &predsync_core::encoder::FieldInfo,
             _ctx: &predsync_core::encoder::BuildCtx<'_>,
         ) -> Result<Self, predsync_core::ConfigError> {

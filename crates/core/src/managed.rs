@@ -42,6 +42,30 @@ impl<'a, T> ManagedSlice<'a, T> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Keep only the first `len` elements in place.
+    pub fn truncate(&mut self, len: usize) {
+        match self {
+            Self::Borrowed(slice) => {
+                let original = core::mem::take(slice);
+                *slice = &mut original[..len];
+            }
+            #[cfg(feature = "alloc")]
+            Self::Owned(vec) => vec.truncate(len),
+        }
+    }
+
+    /// Keep only the first `len` elements, preserving borrowed/owned storage.
+    pub fn into_sliced(self, len: usize) -> Self {
+        match self {
+            Self::Borrowed(slice) => Self::borrowed(&mut slice[..len]),
+            #[cfg(feature = "alloc")]
+            Self::Owned(mut vec) => {
+                vec.truncate(len);
+                Self::owned(vec)
+            }
+        }
+    }
 }
 
 impl<'a, T> core::ops::Index<usize> for ManagedSlice<'a, T> {

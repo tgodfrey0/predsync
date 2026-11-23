@@ -122,25 +122,23 @@ impl OpaqueHoldLast {
         fnv1a64_update(FNV1A64_OFFSET, &[0])
     }
 
+    /// Configure the fixed pool slot used by this predictor instance.
+    pub fn configure_opaque_pool(&mut self, word_off: usize, byte_off: usize) {
+        self.word_off = word_off;
+        self.byte_off = byte_off;
+        self.kind = None;
+        self.len = 0;
+    }
+
     // Pool-backed API
     pub fn as_ref<'a>(&self, words: &'a [u64], bytes: &'a [u8]) -> Option<OpaqueRef<'a>> {
         let kind = self.kind?;
         Some(match kind {
-            OpaqueKind::Scalar => OpaqueRef {
-                kind,
-                words: &words[self.word_off..self.word_off + 1],
-                bytes: &[],
-            },
-            OpaqueKind::List => OpaqueRef {
-                kind,
-                words: &words[self.word_off..self.word_off + self.len],
-                bytes: &[],
-            },
-            OpaqueKind::Str => OpaqueRef {
-                kind,
-                words: &[],
-                bytes: &bytes[self.byte_off..self.byte_off + self.len],
-            },
+            OpaqueKind::Scalar => OpaqueRef::Scalar(words.get(self.word_off).copied()?),
+            OpaqueKind::List => {
+                OpaqueRef::ListWords(words.get(self.word_off..self.word_off + self.len)?)
+            }
+            OpaqueKind::Str => OpaqueRef::Str(bytes.get(self.byte_off..self.byte_off + self.len)?),
         })
     }
 
@@ -155,7 +153,7 @@ impl OpaqueHoldLast {
         words: &mut [u64],
         bytes: &mut [u8],
     ) -> bool {
-        match value.kind {
+        match value.kind() {
             OpaqueKind::Scalar => {
                 let Some(end) = self.word_off.checked_add(1) else {
                     return false;
@@ -163,31 +161,34 @@ impl OpaqueHoldLast {
                 if end > words.len() {
                     return false;
                 }
-                words[self.word_off] = value.words.first().copied().unwrap_or(0);
+                words[self.word_off] = value.word_iter().next().unwrap_or(0);
                 self.len = 1;
             }
             OpaqueKind::List => {
-                let Some(end) = self.word_off.checked_add(value.words.len()) else {
+                let Some(end) = self.word_off.checked_add(value.word_iter().count()) else {
                     return false;
                 };
                 if end > words.len() {
                     return false;
                 }
-                words[self.word_off..end].copy_from_slice(value.words);
-                self.len = value.words.len();
+                let Some(len) = value.copy_words_to(&mut words[self.word_off..end]) else {
+                    return false;
+                };
+                self.len = len;
             }
             OpaqueKind::Str => {
-                let Some(end) = self.byte_off.checked_add(value.bytes.len()) else {
+                let value_bytes = value.bytes().unwrap_or(&[]);
+                let Some(end) = self.byte_off.checked_add(value_bytes.len()) else {
                     return false;
                 };
                 if end > bytes.len() {
                     return false;
                 }
-                bytes[self.byte_off..end].copy_from_slice(value.bytes);
-                self.len = value.bytes.len();
+                bytes[self.byte_off..end].copy_from_slice(value_bytes);
+                self.len = value_bytes.len();
             }
         }
-        self.kind = Some(value.kind);
+        self.kind = Some(value.kind());
         #[cfg(feature = "alloc")]
         {
             self.value = None;
@@ -205,12 +206,15 @@ impl OpaqueHoldLast {
     #[cfg(feature = "alloc")]
     pub fn predict_value(&self, words: &[u64], bytes: &[u8]) -> Option<Value> {
         let r = self.as_ref(words, bytes)?;
-        Some(match r.kind {
-            OpaqueKind::Scalar => Value::Scalar(crate::Slot(r.words.first().copied().unwrap_or(0))),
-            OpaqueKind::Str => {
-                Value::Str(alloc::string::String::from_utf8_lossy(r.bytes).into_owned())
+        Some(match r {
+            OpaqueRef::Scalar(word) => Value::Scalar(crate::Slot(word)),
+            OpaqueRef::Str(bytes) => {
+                Value::Str(alloc::string::String::from_utf8_lossy(bytes).into_owned())
             }
-            OpaqueKind::List => Value::List(r.words.iter().map(|&w| crate::Slot(w)).collect()),
+            OpaqueRef::ListWords(words) => {
+                Value::List(words.iter().map(|&w| crate::Slot(w)).collect())
+            }
+            OpaqueRef::ListSlots(slots) => Value::List(slots.to_vec()),
         })
     }
 
@@ -219,38 +223,13 @@ impl OpaqueHoldLast {
         match value {
             Value::Scalar(s) => {
                 let w = [s.0];
-                let _ = self.update_ref(
-                    OpaqueRef {
-                        kind: OpaqueKind::Scalar,
-                        words: &w,
-                        bytes: &[],
-                    },
-                    words,
-                    bytes,
-                );
+                let _ = self.update_ref(OpaqueRef::Scalar(w[0]), words, bytes);
             }
             Value::Str(s) => {
-                let _ = self.update_ref(
-                    OpaqueRef {
-                        kind: OpaqueKind::Str,
-                        words: &[],
-                        bytes: s.as_bytes(),
-                    },
-                    words,
-                    bytes,
-                );
+                let _ = self.update_ref(OpaqueRef::Str(s.as_bytes()), words, bytes);
             }
             Value::List(items) => {
-                let ws: alloc::vec::Vec<u64> = items.iter().map(|s| s.0).collect();
-                let _ = self.update_ref(
-                    OpaqueRef {
-                        kind: OpaqueKind::List,
-                        words: &ws,
-                        bytes: &[],
-                    },
-                    words,
-                    bytes,
-                );
+                let _ = self.update_ref(OpaqueRef::ListSlots(items), words, bytes);
             }
         }
     }
@@ -295,27 +274,11 @@ mod tests {
         let mut bytes = [0u8; 8];
         let mut p = OpaqueHoldLast::new();
         let w = [1u64];
-        assert!(p.update_ref(
-            OpaqueRef {
-                kind: OpaqueKind::Scalar,
-                words: &w,
-                bytes: &[],
-            },
-            &mut words,
-            &mut bytes,
-        ));
+        assert!(p.update_ref(OpaqueRef::Scalar(w[0]), &mut words, &mut bytes,));
         assert_eq!(p.state_hash_pool(&words, &bytes), 0x7194_F3E5_9AE4_7DCD);
 
         let mut p = OpaqueHoldLast::new();
-        assert!(p.update_ref(
-            OpaqueRef {
-                kind: OpaqueKind::Str,
-                words: &[],
-                bytes: b"hi",
-            },
-            &mut words,
-            &mut bytes,
-        ));
+        assert!(p.update_ref(OpaqueRef::Str(b"hi"), &mut words, &mut bytes,));
         assert_eq!(p.state_hash_pool(&words, &bytes), 0x2925_2532_49F8_900F);
     }
 }

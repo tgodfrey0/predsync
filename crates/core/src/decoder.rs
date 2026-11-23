@@ -1,17 +1,28 @@
-//! Decoder implementation: parse is pure apart from the CRC diagnostic; apply mutates.
+//! Decoder engine: parse validates into staging buffers; apply mutates state.
 
+#[cfg(feature = "alloc")]
 use alloc::{vec, vec::Vec};
-use predsync_schema::{FieldSchema, MessageSchema, SchemaSet};
+use predsync_schema::ref_::SchemaRef;
 
+#[cfg(feature = "alloc")]
+use crate::FieldOut;
+use crate::managed::ManagedSlice;
+use crate::opaque::OpaqueRef;
 use crate::{
-    ConfigError, FieldOut, Validity, Value,
+    ConfigError, Validity,
     bits::read_bits,
     crc::crc16,
-    encoder::{FieldInfo, FieldKind, NumericFinal, PredictorState, Presence, quant_bounds},
+    encoder::{
+        FieldInfo, FieldKind, NumericFinal, PredictorBuilder, PredictorState, Presence,
+        build_message_descriptors, quant_bounds,
+    },
     quant::{deliver, final_value as finalise_value, quantised_value},
     slot::{ScalarType as SlotScalar, Slot},
     tol::within_tol,
 };
+
+#[cfg(feature = "alloc")]
+use crate::Value;
 
 const SEQ_HALF: u8 = 128;
 
@@ -37,7 +48,8 @@ pub enum DecodeError {
     StaleFrame,
 }
 
-/// A fully validated output frame.
+/// A fully validated output frame (allocator-backed convenience form).
+#[cfg(feature = "alloc")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decoded {
     /// Which message in the schema set this frame carried.
@@ -50,32 +62,131 @@ pub struct Decoded {
     pub resynced: bool,
 }
 
+/// A borrowed decoded value view. Strings and lists borrow decoder staging or
+/// persistent opaque pools; they remain valid until the next accepted frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FieldState {
+pub enum DecodedValue<'a> {
+    /// A scalar value (numeric, bool or enum).
+    Scalar(Slot),
+    /// UTF-8 bytes validated during the full parse.
+    Str(&'a [u8]),
+    /// Canonical list words in the same form used by opaque state hashing.
+    ListWords(&'a [u64]),
+}
+
+/// One decoded field in borrowed form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodedField<'a> {
+    /// The trust state of the field.
+    pub validity: Validity,
+    /// The borrowed value.
+    pub value: DecodedValue<'a>,
+}
+
+/// A fully validated decoded frame borrowing only caller/engine storage.
+#[derive(Debug, Clone, Copy)]
+pub struct DecodedBuf<'d> {
+    /// Which message in the schema set this frame carried.
+    pub message_index: usize,
+    /// Borrowed outputs in schema order.
+    pub fields: &'d [DecodedField<'d>],
+    /// Number of sequence numbers skipped since the last accepted frame.
+    pub missed: u32,
+    /// True when a `Refresh` disagreed with the receiver's prediction.
+    pub resynced: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldState {
     Trusted,
     Unknown,
     ReSync,
 }
 
-struct MessageState<'a, P> {
-    fields: crate::managed::ManagedSlice<'a, FieldInfo>,
-    pred_indices: crate::managed::ManagedSlice<'a, usize>,
-    field_to_pred: crate::managed::ManagedSlice<'a, Option<usize>>,
-    predictors: crate::managed::ManagedSlice<'a, P>,
-    states: crate::managed::ManagedSlice<'a, FieldState>,
-    opaque_words: crate::managed::ManagedSlice<'a, u64>,
-    opaque_bytes: crate::managed::ManagedSlice<'a, u8>,
-    staging_words: crate::managed::ManagedSlice<'a, u64>,
-    staging_bytes: crate::managed::ManagedSlice<'a, u8>,
-    expected_seq: u8,
-    last_wire_ticks: Option<u16>,
-    last_t: Option<u64>,
-    stale_run: u8,
-    last_stale_seq: u8,
+/// Borrowed-or-owned storage for one message decoder.
+pub struct DecoderMessageStorage<'a, P> {
+    /// Per-field wire descriptors.
+    pub fields: ManagedSlice<'a, FieldInfo>,
+    /// Schema field indices for predictor fields, in predictor order.
+    pub pred_indices: ManagedSlice<'a, usize>,
+    /// Predictor slot for each schema field.
+    pub field_to_pred: ManagedSlice<'a, Option<usize>>,
+    /// Predictor state slots.
+    pub predictors: ManagedSlice<'a, Option<P>>,
+    /// Trust state per predictor slot.
+    pub states: ManagedSlice<'a, FieldState>,
+    /// Persistent canonical opaque state words.
+    pub opaque_words: ManagedSlice<'a, u64>,
+    /// Persistent canonical opaque state bytes.
+    pub opaque_bytes: ManagedSlice<'a, u8>,
+    /// Staging words for every delivered list field.
+    pub staging_words: ManagedSlice<'a, u64>,
+    /// Staging bytes for every delivered string field.
+    pub staging_bytes: ManagedSlice<'a, u8>,
+    /// Next expected sequence number.
+    pub expected_seq: u8,
+    /// Previous wire tick value.
+    pub last_wire_ticks: Option<u16>,
+    /// Previous unwrapped tick.
+    pub last_t: Option<u64>,
+    /// Consecutive late-frame counter.
+    pub stale_run: u8,
+    /// Sequence number of the previous late frame.
+    pub last_stale_seq: u8,
+    /// Message ID used to dispatch this frame.
+    pub message_id: u8,
+}
+
+impl<'a, P> DecoderMessageStorage<'a, P> {
+    /// Build storage from caller-provided slices.
+    #[allow(clippy::too_many_arguments)]
+    pub fn borrowed(
+        fields: &'a mut [FieldInfo],
+        pred_indices: &'a mut [usize],
+        field_to_pred: &'a mut [Option<usize>],
+        predictors: &'a mut [Option<P>],
+        states: &'a mut [FieldState],
+        opaque_words: &'a mut [u64],
+        opaque_bytes: &'a mut [u8],
+        staging_words: &'a mut [u64],
+        staging_bytes: &'a mut [u8],
+    ) -> Self {
+        Self {
+            fields: ManagedSlice::borrowed(fields),
+            pred_indices: ManagedSlice::borrowed(pred_indices),
+            field_to_pred: ManagedSlice::borrowed(field_to_pred),
+            predictors: ManagedSlice::borrowed(predictors),
+            states: ManagedSlice::borrowed(states),
+            opaque_words: ManagedSlice::borrowed(opaque_words),
+            opaque_bytes: ManagedSlice::borrowed(opaque_bytes),
+            staging_words: ManagedSlice::borrowed(staging_words),
+            staging_bytes: ManagedSlice::borrowed(staging_bytes),
+            expected_seq: 0,
+            last_wire_ticks: None,
+            last_t: None,
+            stale_run: 0,
+            last_stale_seq: 0,
+            message_id: 0,
+        }
+    }
+}
+
+/// Borrowed-or-owned storage for a whole decoder stream.
+pub struct DecoderStorage<'a, P> {
+    /// One storage block per schema message.
+    pub messages: ManagedSlice<'a, DecoderMessageStorage<'a, P>>,
+}
+
+/// Decoder for one incoming stream; message IDs dispatch within that stream.
+pub struct Decoder<'a, P: PredictorBuilder = PredictorState> {
+    message_ids: crate::encoder::MessageInfo,
+    message_states: ManagedSlice<'a, DecoderMessageStorage<'a, P>>,
+    resync_n: u8,
+    crc_fail_streak: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum StagedFinal {
+pub enum StagedFinal {
     Numeric(NumericFinal),
     Bool(bool),
     Enum(u64),
@@ -83,221 +194,39 @@ enum StagedFinal {
     List { off: usize, len: usize },
 }
 
-fn matches_staged_opaque<PB: crate::encoder::PredictorBuilder>(
-    predictor: &PB,
-    staged: StagedFinal,
-    sw: &[u64],
-    sb: &[u8],
-    ow: &[u64],
-    ob: &[u8],
-) -> bool {
-    match staged {
-        StagedFinal::Str { off, len } => predictor.matches_opaque_ref(
-            crate::opaque::OpaqueRef {
-                kind: crate::opaque::OpaqueKind::Str,
-                words: &[],
-                bytes: &sb[off..off + len],
-            },
-            ow,
-            ob,
-        ),
-        StagedFinal::List { off, len } => predictor.matches_opaque_ref(
-            crate::opaque::OpaqueRef {
-                kind: crate::opaque::OpaqueKind::List,
-                words: &sw[off..off + len],
-                bytes: &[],
-            },
-            ow,
-            ob,
-        ),
-        StagedFinal::Bool(b) => {
-            let w = [u64::from(b)];
-            predictor.matches_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                ow,
-                ob,
-            )
-        }
-        StagedFinal::Enum(e) => {
-            let w = [e];
-            predictor.matches_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                ow,
-                ob,
-            )
-        }
-        _ => false,
-    }
-}
-fn apply_staged_opaque<PB: crate::encoder::PredictorBuilder>(
-    predictor: &mut PB,
-    staged: StagedFinal,
-    sw: &[u64],
-    sb: &[u8],
-    ow: &mut [u64],
-    ob: &mut [u8],
-) -> Result<(), DecodeError> {
-    let ok = match staged {
-        StagedFinal::Str { off, len } => predictor.update_opaque_ref(
-            crate::opaque::OpaqueRef {
-                kind: crate::opaque::OpaqueKind::Str,
-                words: &[],
-                bytes: &sb[off..off + len],
-            },
-            ow,
-            ob,
-        ),
-        StagedFinal::List { off, len } => predictor.update_opaque_ref(
-            crate::opaque::OpaqueRef {
-                kind: crate::opaque::OpaqueKind::List,
-                words: &sw[off..off + len],
-                bytes: &[],
-            },
-            ow,
-            ob,
-        ),
-        StagedFinal::Bool(b) => {
-            let w = [u64::from(b)];
-            predictor.update_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                ow,
-                ob,
-            )
-        }
-        StagedFinal::Enum(e) => {
-            let w = [e];
-            predictor.update_opaque_ref(
-                crate::opaque::OpaqueRef {
-                    kind: crate::opaque::OpaqueKind::Scalar,
-                    words: &w,
-                    bytes: &[],
-                },
-                ow,
-                ob,
-            )
-        }
-        _ => return Err(DecodeError::Malformed),
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(DecodeError::Malformed)
-    }
-}
-fn staged_to_value(
-    staged: StagedFinal,
-    ty: &predsync_schema::FieldType,
-    staging_words: &[u64],
-    staging_bytes: &[u8],
-) -> Value {
-    match staged {
-        StagedFinal::Str { off, len } => Value::Str(
-            alloc::string::String::from_utf8_lossy(&staging_bytes[off..off + len]).into_owned(),
-        ),
-        StagedFinal::List { off, len } => Value::List(
-            staging_words[off..off + len]
-                .iter()
-                .map(|&w| Slot(w))
-                .collect(),
-        ),
-        StagedFinal::Enum(i) => Value::Scalar(Slot(i)),
-        StagedFinal::Bool(b) => Value::Scalar(Slot::from_bool(b)),
-        StagedFinal::Numeric(n) => {
-            let s = match ty {
-                predsync_schema::FieldType::Scalar(s) => s,
-                _ => &predsync_schema::ScalarType::F64,
-            };
-            Value::Scalar(match s {
-                predsync_schema::ScalarType::F64 => Slot::from_f64(n.value),
-                predsync_schema::ScalarType::F32 => Slot::from_f32(n.value as f32),
-                predsync_schema::ScalarType::U8 => Slot::from_u8(n.value as u8),
-                predsync_schema::ScalarType::U16 => Slot::from_u16(n.value as u16),
-                predsync_schema::ScalarType::U32 => Slot::from_u32(n.value as u32),
-                predsync_schema::ScalarType::U64 => Slot::from_u64(n.value as u64),
-                predsync_schema::ScalarType::I8 => Slot::from_i8(n.value as i8),
-                predsync_schema::ScalarType::I16 => Slot::from_i16(n.value as i16),
-                predsync_schema::ScalarType::I32 => Slot::from_i32(n.value as i32),
-                predsync_schema::ScalarType::I64 => Slot::from_i64(n.value as i64),
-                predsync_schema::ScalarType::Bool => Slot::from_bool(n.value >= 0.5),
-                predsync_schema::ScalarType::Enum(_) => Slot(n.value as u64),
-            })
-        }
-    }
+/// Fixed-size staging for one validated parse.
+pub struct ParsedBuf<'p> {
+    /// Message selected by the frame ID byte.
+    pub message_index: usize,
+    /// Sequence number from the frame.
+    pub seq: u8,
+    /// Raw tick pair from the frame.
+    pub wire_ticks: u16,
+    /// Presence code per predictor field.
+    pub presence: &'p mut [Presence],
+    /// Staged final value per schema field.
+    pub finals: &'p mut [Option<StagedFinal>],
 }
 
-fn scalar_staged_to_slot(
-    d: StagedFinal,
-    child: &crate::encoder::ScalarDesc,
-) -> Result<u64, DecodeError> {
-    Ok(match d {
-        StagedFinal::Bool(b) => u64::from(b),
-        StagedFinal::Enum(e) => e,
-        StagedFinal::Numeric(n) => {
-            let sty = child.slot_ty.ok_or(DecodeError::Malformed)?;
-            Slot(match sty {
-                SlotScalar::F64 => Slot::from_f64(n.value).0,
-                SlotScalar::F32 => Slot::from_f32(n.value as f32).0,
-                SlotScalar::U8 => Slot::from_u8(n.value as u8).0,
-                SlotScalar::U16 => Slot::from_u16(n.value as u16).0,
-                SlotScalar::U32 => Slot::from_u32(n.value as u32).0,
-                SlotScalar::U64 => Slot::from_u64(n.value as u64).0,
-                SlotScalar::I8 => Slot::from_i8(n.value as i8).0,
-                SlotScalar::I16 => Slot::from_i16(n.value as i16).0,
-                SlotScalar::I32 => Slot::from_i32(n.value as i32).0,
-                SlotScalar::I64 => Slot::from_i64(n.value as i64).0,
-                SlotScalar::Bool => Slot::from_bool(n.value >= 0.5).0,
-            })
-            .0
-        }
-        _ => return Err(DecodeError::Malformed),
-    })
-}
-fn dec_numeric(v: &StagedFinal) -> Option<NumericFinal> {
-    match v {
-        StagedFinal::Numeric(n) => Some(*n),
-        _ => None,
-    }
-}
-struct Parsed {
-    message_index: usize,
-    seq: u8,
-    wire_ticks: u16,
-    presence: Vec<Presence>,
-    finals: Vec<Option<StagedFinal>>,
+/// Output scratch for one borrowed decode.
+pub struct DecodedBufStorage<'d> {
+    /// Decoded fields in schema order.
+    pub fields: &'d mut [DecodedField<'d>],
 }
 
-/// Decoder for one incoming stream; message IDs dispatch within that stream.
-pub struct Decoder<'a, P: crate::encoder::PredictorBuilder = PredictorState> {
-    messages: Vec<MessageSchema>,
-    message_states: Vec<MessageState<'a, P>>,
-    id_byte_present: bool,
-    resync_n: u8,
-    crc_fail_streak: u32,
-}
-
-impl Decoder<'_, PredictorState> {
+impl Decoder<'static, PredictorState> {
     /// Construct a decoder for every message in `set`.
-    pub fn new(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
+    #[cfg(feature = "alloc")]
+    pub fn new(set: &predsync_schema::SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
         Self::with_predictors(set, cfg)
     }
 }
 
-impl Decoder<'_> {
+impl Decoder<'static> {
+    /// Construct a decoder using an explicit runtime registry for custom models.
     #[cfg(feature = "alloc")]
     pub fn with_registry(
-        set: &SchemaSet,
+        set: &predsync_schema::SchemaSet,
         cfg: DecoderConfig,
         registry: &crate::registry::PredictorRegistry,
     ) -> Result<Self, ConfigError> {
@@ -305,147 +234,173 @@ impl Decoder<'_> {
     }
 }
 
-impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
-    /// Construct a decoder with a custom predictor builder/set.
-    pub fn with_predictors(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
-        Self::with_predictors_and_registry(set, cfg, None)
-    }
-
-    fn with_predictors_and_registry(
-        set: &SchemaSet,
+impl<'a, P: PredictorBuilder + 'static> Decoder<'a, P> {
+    /// Construct a decoder from a borrowed schema and caller-provided storage.
+    ///
+    /// The engine only uses the schema during construction. Afterward all wire
+    /// metadata lives in the supplied `FieldInfo` storage, so the decoder never
+    /// borrows the schema and can be `'static` in allocator-backed builds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_storage(
+        schema: &SchemaRef<'_>,
         cfg: DecoderConfig,
-        registry: Option<&crate::registry::PredictorRegistry>,
+        #[cfg(feature = "alloc")] registry: Option<&crate::registry::PredictorRegistry>,
+        mut storage: DecoderStorage<'a, P>,
     ) -> Result<Self, ConfigError> {
-        let mut message_states = Vec::with_capacity(set.messages.len());
-        for message in &set.messages {
-            let (fields_vec, pred_indices_vec, field_to_pred_vec) =
-                crate::encoder::build_message_descriptors(message)?;
-            let mut predictors_vec = Vec::with_capacity(pred_indices_vec.len());
-            let mut opaque_words_len = 0usize;
-            let mut opaque_bytes_len = 0usize;
+        let messages = schema.messages.as_slice();
+        if storage.messages.len() < messages.len() {
+            return Err(crate::encoder::schema_error("message storage too small"));
+        }
+        for (message_index, message) in messages.iter().enumerate() {
+            let state = &mut storage.messages.as_mut_slice()[message_index];
+            let specs = message.fields.as_slice();
+            if state.fields.len() < specs.len()
+                || state.pred_indices.len() < specs.len()
+                || state.field_to_pred.len() < specs.len()
+            {
+                return Err(crate::encoder::schema_error("field storage too small"));
+            }
+            let n_pred = build_message_descriptors(
+                message,
+                state.fields.as_mut_slice(),
+                state.pred_indices.as_mut_slice(),
+                state.field_to_pred.as_mut_slice(),
+            )?;
+            if state.predictors.len() < n_pred || state.states.len() < n_pred {
+                return Err(crate::encoder::schema_error("predictor storage too small"));
+            }
+
             let mut staging_words_len = 0usize;
             let mut staging_bytes_len = 0usize;
-            for spec in &message.fields {
+            for spec in specs {
+                let cap = match &spec.ty {
+                    predsync_schema::ref_::FieldTypeRef::String
+                    | predsync_schema::ref_::FieldTypeRef::List(_) => usize::from(
+                        spec.max_len
+                            .ok_or_else(|| crate::encoder::schema_error("missing max_len"))?,
+                    ),
+                    _ => 0,
+                };
                 match &spec.ty {
-                    predsync_schema::FieldType::String => {
-                        staging_bytes_len += spec.max_len.unwrap_or(0) as usize;
+                    predsync_schema::ref_::FieldTypeRef::String => {
+                        staging_bytes_len = staging_bytes_len.saturating_add(cap);
                     }
-                    predsync_schema::FieldType::List(_) => {
-                        staging_words_len += spec.max_len.unwrap_or(0) as usize;
+                    predsync_schema::ref_::FieldTypeRef::List(_) => {
+                        staging_words_len = staging_words_len.saturating_add(cap);
                     }
                     _ => {}
                 }
             }
-            for &field_index in &pred_indices_vec {
-                let spec = &message.fields[field_index];
-                let field = &fields_vec[field_index];
+            let needed_words = staging_words_len
+                .checked_mul(2)
+                .ok_or_else(|| crate::encoder::schema_error("staging storage too large"))?;
+            let needed_bytes = staging_bytes_len
+                .checked_mul(2)
+                .ok_or_else(|| crate::encoder::schema_error("staging storage too large"))?;
+            if state.staging_words.len() < needed_words || state.staging_bytes.len() < needed_bytes
+            {
+                return Err(crate::encoder::schema_error("staging storage too small"));
+            }
+
+            let mut opaque_words_len = 0usize;
+            let mut opaque_bytes_len = 0usize;
+            for slot in 0..n_pred {
+                let field_index = state.pred_indices[slot];
+                let spec = &specs[field_index];
                 let ctx = crate::encoder::BuildCtx {
                     #[cfg(feature = "alloc")]
                     registry,
                     #[cfg(not(feature = "alloc"))]
                     _marker: core::marker::PhantomData,
                 };
-                let mut state = P::build(spec, field, &ctx)?;
+                let mut predictor = P::build(spec, &state.fields[field_index], &ctx)?;
                 match &spec.ty {
-                    predsync_schema::FieldType::String => {
-                        state.configure_opaque_pool(0, opaque_bytes_len);
-                        opaque_bytes_len += spec.max_len.unwrap_or(0) as usize;
+                    predsync_schema::ref_::FieldTypeRef::String => {
+                        predictor.configure_opaque_pool(0, opaque_bytes_len);
+                        let cap = usize::from(
+                            spec.max_len
+                                .ok_or_else(|| crate::encoder::schema_error("missing max_len"))?,
+                        );
+                        if opaque_bytes_len.saturating_add(cap) > state.opaque_bytes.len() {
+                            return Err(crate::encoder::schema_error("opaque byte pool too small"));
+                        }
+                        opaque_bytes_len += cap;
                     }
-                    predsync_schema::FieldType::List(_) => {
-                        state.configure_opaque_pool(opaque_words_len, 0);
-                        opaque_words_len += spec.max_len.unwrap_or(0) as usize;
+                    predsync_schema::ref_::FieldTypeRef::List(_) => {
+                        predictor.configure_opaque_pool(opaque_words_len, 0);
+                        let cap = usize::from(
+                            spec.max_len
+                                .ok_or_else(|| crate::encoder::schema_error("missing max_len"))?,
+                        );
+                        if opaque_words_len.saturating_add(cap) > state.opaque_words.len() {
+                            return Err(crate::encoder::schema_error("opaque word pool too small"));
+                        }
+                        opaque_words_len += cap;
                     }
-                    predsync_schema::FieldType::Scalar(
-                        predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum(_),
+                    predsync_schema::ref_::FieldTypeRef::Enum { .. }
+                    | predsync_schema::ref_::FieldTypeRef::EnumNamed(_)
+                    | predsync_schema::ref_::FieldTypeRef::Scalar(
+                        predsync_schema::ScalarType::Bool,
                     ) => {
-                        state.configure_opaque_pool(opaque_words_len, 0);
+                        predictor.configure_opaque_pool(opaque_words_len, 0);
+                        if opaque_words_len >= state.opaque_words.len() {
+                            return Err(crate::encoder::schema_error("opaque word pool too small"));
+                        }
                         opaque_words_len += 1;
                     }
                     _ => {}
                 }
-                predictors_vec.push(state);
+                state.predictors[slot] = Some(predictor);
+                state.states[slot] = FieldState::Unknown;
             }
-            let n_pred = pred_indices_vec.len();
-            message_states.push(MessageState {
-                fields: crate::managed::ManagedSlice::owned(fields_vec),
-                pred_indices: crate::managed::ManagedSlice::owned(pred_indices_vec),
-                field_to_pred: crate::managed::ManagedSlice::owned(field_to_pred_vec),
-                predictors: crate::managed::ManagedSlice::owned(predictors_vec),
-                states: crate::managed::ManagedSlice::owned(vec![FieldState::Unknown; n_pred]),
-                opaque_words: crate::managed::ManagedSlice::owned(vec![0u64; opaque_words_len]),
-                opaque_bytes: crate::managed::ManagedSlice::owned(vec![0u8; opaque_bytes_len]),
-                staging_words: crate::managed::ManagedSlice::owned(vec![0u64; staging_words_len]),
-                staging_bytes: crate::managed::ManagedSlice::owned(vec![0u8; staging_bytes_len]),
-                expected_seq: 0,
-                last_wire_ticks: None,
-                last_t: None,
-                stale_run: 0,
-                last_stale_seq: 0,
-            });
+            state.pred_indices.truncate(n_pred);
+            state.predictors.truncate(n_pred);
+            state.states.truncate(n_pred);
+            state.message_id = message.id;
+            state.expected_seq = 0;
+            state.last_wire_ticks = None;
+            state.last_t = None;
+            state.stale_run = 0;
+            state.last_stale_seq = 0;
         }
+        let id = messages.first().map(|message| message.id).unwrap_or(0);
         Ok(Self {
-            messages: set.messages.clone(),
-            message_states,
-            id_byte_present: set.id_byte_present(),
+            message_ids: crate::encoder::MessageInfo {
+                id,
+                id_byte_present: messages.len() > 1,
+            },
+            message_states: storage.messages.into_sliced(messages.len()),
             resync_n: cfg.resync_n.max(1),
             crc_fail_streak: 0,
         })
     }
 
-    /// Parse and apply one frame.
-    pub fn feed(&mut self, frame: &[u8]) -> Result<Decoded, DecodeError> {
-        let parsed = self.parse(frame)?;
-        self.apply(parsed)
-    }
-
-    /// Number of consecutive CRC failures seen since the last good CRC.
-    pub fn crc_fail_streak(&self) -> u32 {
-        self.crc_fail_streak
-    }
-
-    /// Predictor state hashes for one message, in predictor-field order.
-    pub fn state_hashes(&self, message_index: usize) -> impl Iterator<Item = u64> + '_ {
-        self.message_states
-            .get(message_index)
-            .into_iter()
-            .flat_map(|state| {
-                state
-                    .predictors
-                    .iter()
-                    .map(crate::predictor::Predictor::state_hash)
-            })
-    }
-
-    /// Whether each predictor field is trusted, in predictor-field order.
-    pub fn field_trust(&self, message_index: usize) -> impl Iterator<Item = bool> + '_ {
-        self.message_states
-            .get(message_index)
-            .into_iter()
-            .flat_map(|state| {
-                state
-                    .states
-                    .iter()
-                    .map(|field_state| *field_state == FieldState::Trusted)
-            })
-    }
-
-    fn parse(&mut self, frame: &[u8]) -> Result<Parsed, DecodeError> {
-        if frame.len() < usize::from(self.id_byte_present) + 5 {
+    /// Parse one frame into caller-provided staging buffers without changing
+    /// any predictor or sequence state.
+    pub fn parse_into(&mut self, frame: &[u8], out: &mut ParsedBuf<'_>) -> Result<(), DecodeError> {
+        let Self {
+            message_ids,
+            message_states,
+            crc_fail_streak,
+            ..
+        } = self;
+        let id_bytes = usize::from(message_ids.id_byte_present);
+        if frame.len() < id_bytes + 5 {
             return Err(DecodeError::TooShort);
         }
         let crc_at = frame.len() - 2;
         let declared = u16::from_le_bytes([frame[crc_at], frame[crc_at + 1]]);
         if crc16(&frame[..crc_at]) != declared {
-            self.crc_fail_streak = self.crc_fail_streak.saturating_add(1);
+            *crc_fail_streak = crc_fail_streak.saturating_add(1);
             return Err(DecodeError::CrcMismatch);
         }
-        self.crc_fail_streak = 0;
+        *crc_fail_streak = 0;
 
-        let (message_index, mut offset) = if self.id_byte_present {
-            let Some(index) = self
-                .messages
+        let (message_index, mut offset) = if message_ids.id_byte_present {
+            let Some(index) = message_states
+                .as_slice()
                 .iter()
-                .position(|message| message.id == frame[0])
+                .position(|state| state.message_id == frame[0])
             else {
                 return Err(DecodeError::UnknownMessage);
             };
@@ -453,28 +408,29 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
         } else {
             (0usize, 0usize)
         };
-        let message = &self.messages[message_index];
-        let state = &self.message_states[message_index];
+        let state = &mut message_states[message_index];
         let seq = frame[offset];
         let wire_ticks = u16::from_le_bytes([frame[offset + 1], frame[offset + 2]]);
         offset += 3;
 
         let n_pred = state.pred_indices.len();
+        if out.presence.len() < n_pred || out.finals.len() < state.fields.len() {
+            return Err(DecodeError::Malformed);
+        }
         let presence_bytes = (2usize * n_pred).div_ceil(8);
         if frame.len() < offset + presence_bytes + 2 {
             return Err(DecodeError::TooShort);
         }
-        let mut presence = Vec::with_capacity(n_pred);
         for slot in 0..n_pred {
             let code =
                 read_bits(frame, offset * 8 + slot * 2, 2).map_err(|_| DecodeError::Malformed)?;
-            presence.push(match code {
+            out.presence[slot] = match code {
                 0 => Presence::Predicted,
                 1 => Presence::Included,
                 2 => Presence::Refresh,
                 3 => Presence::Reset,
                 _ => return Err(DecodeError::Malformed),
-            });
+            };
         }
         let unused = presence_bytes * 8 - 2 * n_pred;
         if unused > 0
@@ -490,76 +446,91 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
         let mut bit_pos = offset * 8;
         let mut word_cur = 0usize;
         let mut byte_cur = 0usize;
-        let mut finals = Vec::with_capacity(message.fields.len());
-        let field_to_pred = self.message_states[message_index]
-            .field_to_pred
-            .as_slice()
-            .to_vec();
-        let field_infos: Vec<FieldInfo> = self.message_states[message_index]
-            .fields
-            .as_slice()
-            .to_vec();
-        for (field_index, spec) in message.fields.iter().enumerate() {
-            if field_to_pred
-                .get(field_index)
-                .copied()
-                .flatten()
-                .is_some_and(|slot| presence[slot] == Presence::Predicted)
-            {
-                finals.push(None);
+        for (field_index, field) in state.fields.as_slice().iter().enumerate() {
+            let predicted = state.field_to_pred[field_index]
+                .is_some_and(|slot| out.presence[slot] == Presence::Predicted);
+            if predicted {
+                out.finals[field_index] = None;
                 continue;
             }
-            let state2 = &mut self.message_states[message_index];
-            finals.push(Some(read_final(
+            let mut cursors = (word_cur, byte_cur);
+            out.finals[field_index] = Some(read_final(
                 frame,
                 &mut bit_pos,
-                message,
-                &field_infos[field_index],
-                spec,
+                field,
                 limit_bits,
-                state2.staging_words.as_mut_slice(),
-                state2.staging_bytes.as_mut_slice(),
-                &mut word_cur,
-                &mut byte_cur,
-            )?));
+                state.staging_words.as_mut_slice(),
+                state.staging_bytes.as_mut_slice(),
+                &mut cursors.0,
+                &mut cursors.1,
+            )?);
+            word_cur = cursors.0;
+            byte_cur = cursors.1;
         }
         let consumed_bytes = (bit_pos - offset * 8).div_ceil(8);
         if offset + consumed_bytes != crc_at {
             return Err(DecodeError::Malformed);
         }
-        Ok(Parsed {
-            message_index,
-            seq,
-            wire_ticks,
-            presence,
-            finals,
-        })
+        // UTF-8 is checked only after the whole frame has been validated.
+        for staged in out.finals.iter().flatten() {
+            if let StagedFinal::Str { off, len } = staged {
+                let end = off + len;
+                let bytes = state
+                    .staging_bytes
+                    .as_slice()
+                    .get(*off..end)
+                    .ok_or(DecodeError::Malformed)?;
+                let _ = core::str::from_utf8(bytes).map_err(|_| DecodeError::Malformed)?;
+            }
+        }
+        out.message_index = message_index;
+        out.seq = seq;
+        out.wire_ticks = wire_ticks;
+        Ok(())
     }
 
-    fn apply(&mut self, parsed: Parsed) -> Result<Decoded, DecodeError> {
-        let resync_n = self.resync_n;
-        let messages = &self.messages;
-        let states = &mut self.message_states;
-        let state = &mut states[parsed.message_index];
-        let message = &messages[parsed.message_index];
+    /// Validate and apply one parsed frame, borrowing decoded values from the
+    /// decoder's staging and persistent opaque pools.
+    pub fn apply_into<'d>(
+        &'d mut self,
+        parsed: &mut ParsedBuf<'_>,
+        out: &'d mut DecodedBufStorage<'d>,
+    ) -> Result<DecodedBuf<'d>, DecodeError> {
+        let state = &mut self.message_states[parsed.message_index];
+        let DecoderMessageStorage {
+            fields,
+            pred_indices: _,
+            field_to_pred,
+            predictors,
+            states,
+            opaque_words,
+            opaque_bytes,
+            staging_words,
+            staging_bytes,
+            expected_seq,
+            last_wire_ticks,
+            last_t,
+            stale_run,
+            last_stale_seq,
+            message_id: _,
+        } = state;
 
-        let mut first = state.last_t.is_none();
+        let mut first = last_t.is_none();
         let mut missed = 0u32;
         let mut late_counters = None;
         if !first {
-            let distance = parsed.seq.wrapping_sub(state.expected_seq);
+            let distance = parsed.seq.wrapping_sub(*expected_seq);
             if distance >= SEQ_HALF {
-                let consecutive =
-                    state.stale_run > 0 && parsed.seq == state.last_stale_seq.wrapping_add(1);
+                let consecutive = *stale_run > 0 && parsed.seq == last_stale_seq.wrapping_add(1);
                 let run = if consecutive {
-                    state.stale_run.saturating_add(1)
+                    stale_run.saturating_add(1)
                 } else {
                     1
                 };
                 late_counters = Some((run, parsed.seq));
-                if run < resync_n {
-                    state.stale_run = run;
-                    state.last_stale_seq = parsed.seq;
+                if run < self.resync_n {
+                    *stale_run = run;
+                    *last_stale_seq = parsed.seq;
                     return Err(DecodeError::StaleFrame);
                 }
                 first = true;
@@ -571,225 +542,628 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
         let t = if first {
             u64::from(parsed.wire_ticks)
         } else {
-            let dt = parsed
-                .wire_ticks
-                .wrapping_sub(state.last_wire_ticks.ok_or(DecodeError::Malformed)?);
+            let previous_ticks = (*last_wire_ticks).ok_or(DecodeError::Malformed)?;
+            let dt = parsed.wire_ticks.wrapping_sub(previous_ticks);
             if dt == 0 {
                 return Err(DecodeError::Malformed);
             }
-            state
-                .last_t
+            (*last_t)
                 .ok_or(DecodeError::Malformed)?
                 .checked_add(u64::from(dt))
                 .ok_or(DecodeError::Malformed)?
         };
         if let Some((run, seq)) = late_counters {
-            state.stale_run = run;
-            state.last_stale_seq = seq;
+            *stale_run = run;
+            *last_stale_seq = seq;
         }
-        state.stale_run = 0;
+        *stale_run = 0;
         if first {
-            for predictor in state.predictors.as_mut_slice() {
+            for predictor in predictors.as_mut_slice().iter_mut().flatten() {
                 predictor.reset();
             }
         }
         if first || missed > 0 {
-            state.states.fill(FieldState::Unknown);
+            states.as_mut_slice().fill(FieldState::Unknown);
         }
+        // A gap invalidates trust for this frame. A delivered value is still
+        // reported Valid, but only a Reset can restore predictor trust.
+        let gap_untrusted = missed > 0;
 
-        let mut out = Vec::with_capacity(message.fields.len());
-        let mut resynced = false;
-        for (field_index, spec) in message.fields.iter().enumerate() {
-            let final_value = parsed.finals[field_index].as_ref();
-            let Some(pred_slot) = state.field_to_pred[field_index] else {
-                let final_value = final_value.ok_or(DecodeError::Malformed)?;
-                out.push(FieldOut {
-                    validity: Validity::Valid,
-                    value: staged_to_value(
-                        *final_value,
-                        &spec.ty,
-                        &state.staging_words,
-                        &state.staging_bytes,
-                    ),
-                });
-                continue;
-            };
-            let pred_field_index = state.pred_indices[pred_slot];
-            let field = &state.fields[pred_field_index];
-            let predictor = &mut state.predictors[pred_slot];
-            let field_state = &mut state.states[pred_slot];
-            match parsed.presence[pred_slot] {
-                Presence::Predicted => {
-                    let guess = if *field_state != FieldState::Trusted {
-                        None
-                    } else if field.kind.is_opaque() {
-                        predictor.predict_opaque_value(&state.opaque_words, &state.opaque_bytes)
-                    } else {
-                        let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
-                        predictor.predict(t).map(|guess| {
-                            staged_to_value(
-                                StagedFinal::Numeric(NumericFinal {
-                                    value: deliver(guess, field.quant.as_ref(), slot_ty),
-                                    q: None,
-                                    saturated: false,
-                                }),
-                                &spec.ty,
-                                &state.staging_words,
-                                &state.staging_bytes,
-                            )
-                        })
-                    };
-                    match guess {
-                        Some(value) => out.push(FieldOut {
-                            validity: Validity::Predicted,
-                            value,
-                        }),
-                        None => {
-                            *field_state = FieldState::Unknown;
-                            out.push(FieldOut {
-                                validity: Validity::Unknown,
-                                value: Value::Scalar(Slot(0)),
-                            });
-                        }
-                    }
-                }
-                Presence::Included => {
-                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
-                    if field.kind.is_opaque() {
-                        apply_staged_opaque(
-                            predictor,
-                            *final_value,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                            &mut state.opaque_words,
-                            &mut state.opaque_bytes,
-                        )?;
-                    } else {
-                        let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?;
-                        predictor
-                            .update(t, n.value)
-                            .map_err(|_| DecodeError::Malformed)?;
-                    }
-                    out.push(FieldOut {
-                        validity: Validity::Valid,
-                        value: staged_to_value(
-                            *final_value,
-                            &spec.ty,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                        ),
-                    });
-                }
-                Presence::Refresh => {
-                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
-                    if *field_state == FieldState::Trusted {
-                        let matches = if field.kind.is_opaque() {
-                            matches_staged_opaque(
-                                predictor,
-                                *final_value,
-                                &state.staging_words,
-                                &state.staging_bytes,
-                                &state.opaque_words,
-                                &state.opaque_bytes,
-                            )
-                        } else {
-                            match (
-                                predictor.predict(t),
-                                field.slot_ty,
-                                field.tolerance.as_ref(),
-                                dec_numeric(final_value).as_ref(),
-                            ) {
-                                (Some(guess), Some(slot_ty), Some(tolerance), Some(number)) => {
-                                    within_tol(
-                                        number.value,
-                                        deliver(guess, field.quant.as_ref(), slot_ty),
-                                        tolerance,
-                                    )
-                                }
-                                _ => false,
-                            }
-                        };
-                        if !matches {
-                            *field_state = FieldState::ReSync;
-                            resynced = true;
-                        }
-                    }
-                    if field.kind.is_opaque() {
-                        apply_staged_opaque(
-                            predictor,
-                            *final_value,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                            &mut state.opaque_words,
-                            &mut state.opaque_bytes,
-                        )?;
-                    } else {
-                        let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?;
-                        predictor
-                            .update(t, n.value)
-                            .map_err(|_| DecodeError::Malformed)?;
-                    }
-                    out.push(FieldOut {
-                        validity: Validity::Valid,
-                        value: staged_to_value(
-                            *final_value,
-                            &spec.ty,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                        ),
-                    });
-                }
-                Presence::Reset => {
-                    let final_value = final_value.ok_or(DecodeError::Malformed)?;
-                    predictor.reset();
-                    if field.kind.is_opaque() {
-                        apply_staged_opaque(
-                            predictor,
-                            *final_value,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                            &mut state.opaque_words,
-                            &mut state.opaque_bytes,
-                        )?;
-                    } else {
-                        let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?;
-                        predictor
-                            .update(t, n.value)
-                            .map_err(|_| DecodeError::Malformed)?;
-                    }
-                    *field_state = FieldState::Trusted;
-                    out.push(FieldOut {
-                        validity: Validity::Valid,
-                        value: staged_to_value(
-                            *final_value,
-                            &spec.ty,
-                            &state.staging_words,
-                            &state.staging_bytes,
-                        ),
-                    });
-                }
+        let n_fields = fields.len();
+        if out.fields.len() < n_fields {
+            return Err(DecodeError::Malformed);
+        }
+        let outputs = &mut out.fields[..n_fields];
+
+        // Copy every predicted opaque view into the output half of staging
+        // before any persistent opaque pool is mutated. This keeps all borrowed
+        // decoded values tied to staging rather than to mutable predictor state.
+        let mut parse_words_len = 0usize;
+        let mut parse_bytes_len = 0usize;
+        for field in fields.as_slice() {
+            let cap = usize::from(field.max_len.unwrap_or(0));
+            match field.kind {
+                FieldKind::List => parse_words_len = parse_words_len.saturating_add(cap),
+                FieldKind::Str => parse_bytes_len = parse_bytes_len.saturating_add(cap),
+                _ => {}
             }
         }
+        let mut output_word_cur = parse_words_len;
+        let mut output_byte_cur = parse_bytes_len;
+        for (field_index, field) in fields.as_slice().iter().enumerate() {
+            let cap = usize::from(field.max_len.unwrap_or(0));
+            let next_word = output_word_cur
+                + if field.kind == FieldKind::List {
+                    cap
+                } else {
+                    0
+                };
+            let next_byte = output_byte_cur + if field.kind == FieldKind::Str { cap } else { 0 };
+            let pred_slot = field_to_pred[field_index];
+            let predicted =
+                pred_slot.is_some_and(|slot| parsed.presence[slot] == Presence::Predicted);
+            let trusted = pred_slot.is_some_and(|slot| states[slot] == FieldState::Trusted);
+            if predicted && trusted && field.kind.is_opaque() {
+                let slot = pred_slot.ok_or(DecodeError::Malformed)?;
+                let predictor = predictors[slot].as_ref().ok_or(DecodeError::Malformed)?;
+                let view =
+                    predictor.predict_opaque_ref(opaque_words.as_slice(), opaque_bytes.as_slice());
+                match (field.kind, view) {
+                    (FieldKind::Str, Some(OpaqueRef::Str(bytes))) => {
+                        if bytes.len() > cap {
+                            return Err(DecodeError::Malformed);
+                        }
+                        let end = output_byte_cur
+                            .checked_add(bytes.len())
+                            .ok_or(DecodeError::Malformed)?;
+                        if end > staging_bytes.len() {
+                            return Err(DecodeError::Malformed);
+                        }
+                        staging_bytes.as_mut_slice()[output_byte_cur..end].copy_from_slice(bytes);
+                        parsed.finals[field_index] = Some(StagedFinal::Str {
+                            off: output_byte_cur,
+                            len: bytes.len(),
+                        });
+                    }
+                    (FieldKind::List, Some(OpaqueRef::ListWords(words))) => {
+                        if words.len() > cap {
+                            return Err(DecodeError::Malformed);
+                        }
+                        let end = output_word_cur
+                            .checked_add(words.len())
+                            .ok_or(DecodeError::Malformed)?;
+                        if end > staging_words.len() {
+                            return Err(DecodeError::Malformed);
+                        }
+                        staging_words.as_mut_slice()[output_word_cur..end].copy_from_slice(words);
+                        parsed.finals[field_index] = Some(StagedFinal::List {
+                            off: output_word_cur,
+                            len: words.len(),
+                        });
+                    }
+                    (FieldKind::Bool, Some(OpaqueRef::Scalar(word))) => {
+                        if word > 1 {
+                            return Err(DecodeError::Malformed);
+                        }
+                        parsed.finals[field_index] = Some(StagedFinal::Bool(word == 1));
+                    }
+                    (FieldKind::Enum, Some(OpaqueRef::Scalar(word))) => {
+                        if word >= u64::from(field.enum_variants) {
+                            return Err(DecodeError::Malformed);
+                        }
+                        parsed.finals[field_index] = Some(StagedFinal::Enum(word));
+                    }
+                    _ => return Err(DecodeError::Malformed),
+                }
+            }
+            output_word_cur = next_word;
+            output_byte_cur = next_byte;
+        }
 
-        state.last_wire_ticks = Some(parsed.wire_ticks);
-        state.last_t = Some(t);
-        state.expected_seq = parsed.seq.wrapping_add(1);
-        Ok(Decoded {
+        let mut resynced = false;
+        for (field_index, field) in fields.as_slice().iter().enumerate() {
+            let staged = parsed.finals[field_index].as_ref();
+            if let Some(pred_slot) = field_to_pred[field_index] {
+                let predictor = predictors[pred_slot]
+                    .as_mut()
+                    .ok_or(DecodeError::Malformed)?;
+                let field_state = &mut states[pred_slot];
+                let was_trusted = *field_state == FieldState::Trusted;
+                match parsed.presence[pred_slot] {
+                    Presence::Predicted => {
+                        if *field_state != FieldState::Trusted {
+                            *field_state = FieldState::Unknown;
+                            outputs[field_index] = DecodedField {
+                                validity: Validity::Unknown,
+                                value: DecodedValue::Scalar(Slot(0)),
+                            };
+                            continue;
+                        }
+                        if field.kind.is_opaque() {
+                            let staged = staged.ok_or(DecodeError::Malformed)?;
+                            outputs[field_index] = DecodedField {
+                                validity: Validity::Predicted,
+                                value: staged_value(
+                                    *staged,
+                                    field,
+                                    staging_words.as_slice(),
+                                    staging_bytes.as_slice(),
+                                )?,
+                            };
+                            continue;
+                        }
+                        let guess = if false {
+                            None
+                        } else {
+                            let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
+                            predictor.predict(t).map(|guess| {
+                                DecodedValue::Scalar(numeric_slot(
+                                    deliver(guess, field.quant.as_ref(), slot_ty),
+                                    slot_ty,
+                                ))
+                            })
+                        };
+                        match guess {
+                            Some(value) => {
+                                outputs[field_index] = DecodedField {
+                                    validity: Validity::Predicted,
+                                    value,
+                                };
+                            }
+                            None => {
+                                *field_state = FieldState::Unknown;
+                                outputs[field_index] = DecodedField {
+                                    validity: Validity::Unknown,
+                                    value: DecodedValue::Scalar(Slot(0)),
+                                };
+                            }
+                        }
+                        continue;
+                    }
+                    Presence::Included => {
+                        let staged = staged.ok_or(DecodeError::Malformed)?;
+                        if field.kind.is_opaque() {
+                            apply_staged_opaque(
+                                predictor,
+                                *staged,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                                opaque_words.as_mut_slice(),
+                                opaque_bytes.as_mut_slice(),
+                            )?;
+                        } else {
+                            let number = dec_numeric(staged).ok_or(DecodeError::Malformed)?;
+                            predictor
+                                .update(t, number.value)
+                                .map_err(|_| DecodeError::Malformed)?;
+                        }
+                        *field_state = if was_trusted && !gap_untrusted {
+                            FieldState::Trusted
+                        } else {
+                            FieldState::Unknown
+                        };
+                        outputs[field_index] = DecodedField {
+                            validity: Validity::Valid,
+                            value: staged_value(
+                                *staged,
+                                field,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                            )?,
+                        };
+                        continue;
+                    }
+                    Presence::Refresh => {
+                        let staged = staged.ok_or(DecodeError::Malformed)?;
+                        if was_trusted && !gap_untrusted {
+                            let matches = if field.kind.is_opaque() {
+                                matches_staged_opaque(
+                                    predictor,
+                                    *staged,
+                                    staging_words.as_slice(),
+                                    staging_bytes.as_slice(),
+                                    opaque_words.as_slice(),
+                                    opaque_bytes.as_slice(),
+                                )
+                            } else {
+                                match (
+                                    predictor.predict(t),
+                                    field.slot_ty,
+                                    field.tolerance.as_ref(),
+                                    dec_numeric(staged).as_ref(),
+                                ) {
+                                    (Some(guess), Some(slot_ty), Some(tolerance), Some(number)) => {
+                                        within_tol(
+                                            number.value,
+                                            deliver(guess, field.quant.as_ref(), slot_ty),
+                                            tolerance,
+                                        )
+                                    }
+                                    _ => false,
+                                }
+                            };
+                            if !matches {
+                                *field_state = FieldState::ReSync;
+                                resynced = true;
+                            }
+                        }
+                        if field.kind.is_opaque() {
+                            apply_staged_opaque(
+                                predictor,
+                                *staged,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                                opaque_words.as_mut_slice(),
+                                opaque_bytes.as_mut_slice(),
+                            )?;
+                        } else {
+                            let number = dec_numeric(staged).ok_or(DecodeError::Malformed)?;
+                            predictor
+                                .update(t, number.value)
+                                .map_err(|_| DecodeError::Malformed)?;
+                        }
+                        if gap_untrusted {
+                            *field_state = FieldState::Unknown;
+                        }
+                        outputs[field_index] = DecodedField {
+                            validity: Validity::Valid,
+                            value: staged_value(
+                                *staged,
+                                field,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                            )?,
+                        };
+                        continue;
+                    }
+                    Presence::Reset => {
+                        let staged = staged.ok_or(DecodeError::Malformed)?;
+                        predictor.reset();
+                        if field.kind.is_opaque() {
+                            apply_staged_opaque(
+                                predictor,
+                                *staged,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                                opaque_words.as_mut_slice(),
+                                opaque_bytes.as_mut_slice(),
+                            )?;
+                        } else {
+                            let number = dec_numeric(staged).ok_or(DecodeError::Malformed)?;
+                            predictor
+                                .update(t, number.value)
+                                .map_err(|_| DecodeError::Malformed)?;
+                        }
+                        *field_state = FieldState::Trusted;
+                        outputs[field_index] = DecodedField {
+                            validity: Validity::Valid,
+                            value: staged_value(
+                                *staged,
+                                field,
+                                staging_words.as_slice(),
+                                staging_bytes.as_slice(),
+                            )?,
+                        };
+                        continue;
+                    }
+                }
+            };
+            let staged = staged.ok_or(DecodeError::Malformed)?;
+            outputs[field_index] = DecodedField {
+                validity: Validity::Valid,
+                value: staged_value(
+                    *staged,
+                    field,
+                    staging_words.as_slice(),
+                    staging_bytes.as_slice(),
+                )?,
+            };
+        }
+
+        *last_wire_ticks = Some(parsed.wire_ticks);
+        *last_t = Some(t);
+        *expected_seq = parsed.seq.wrapping_add(1);
+        Ok(DecodedBuf {
             message_index: parsed.message_index,
-            fields: out,
+            fields: outputs,
             missed,
             resynced,
         })
     }
+
+    /// Parse, validate and apply one frame using borrowed output storage.
+    pub fn decode_into<'d>(
+        &'d mut self,
+        frame: &[u8],
+        parsed: &'d mut ParsedBuf<'_>,
+        out: &'d mut DecodedBufStorage<'d>,
+    ) -> Result<DecodedBuf<'d>, DecodeError> {
+        self.parse_into(frame, parsed)?;
+        self.apply_into(parsed, out)
+    }
+
+    /// Number of consecutive CRC failures seen since the last good CRC.
+    pub fn crc_fail_streak(&self) -> u32 {
+        self.crc_fail_streak
+    }
+
+    /// Predictor state hashes for one message, in predictor-field order.
+    pub fn state_hashes(&self, message_index: usize) -> impl Iterator<Item = u64> + '_ {
+        self.message_states
+            .get(message_index)
+            .into_iter()
+            .flat_map(|state| {
+                state.predictors.as_slice().iter().map(move |predictor| {
+                    predictor
+                        .as_ref()
+                        .map(|predictor| {
+                            predictor.opaque_state_hash(
+                                state.opaque_words.as_slice(),
+                                state.opaque_bytes.as_slice(),
+                            )
+                        })
+                        .unwrap_or(0)
+                })
+            })
+    }
+
+    /// Whether each predictor field is trusted, in predictor-field order.
+    pub fn field_trust(&self, message_index: usize) -> impl Iterator<Item = bool> + '_ {
+        self.message_states
+            .get(message_index)
+            .into_iter()
+            .flat_map(|state| {
+                state
+                    .states
+                    .as_slice()
+                    .iter()
+                    .map(|field_state| *field_state == FieldState::Trusted)
+            })
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Decoder<'static> {
+    /// Construct a decoder with an explicit runtime registry for custom models.
+    pub fn with_predictors_and_registry_public(
+        set: &predsync_schema::SchemaSet,
+        cfg: DecoderConfig,
+        registry: &crate::registry::PredictorRegistry,
+    ) -> Result<Self, ConfigError> {
+        Self::with_predictors_and_registry(set, cfg, Some(registry))
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<P: PredictorBuilder + 'static> Decoder<'static, P> {
+    /// Construct a decoder with a custom predictor builder/set.
+    pub fn with_predictors(
+        set: &predsync_schema::SchemaSet,
+        cfg: DecoderConfig,
+    ) -> Result<Self, ConfigError> {
+        Self::with_predictors_and_registry(set, cfg, None)
+    }
+
+    fn with_predictors_and_registry(
+        set: &predsync_schema::SchemaSet,
+        cfg: DecoderConfig,
+        registry: Option<&crate::registry::PredictorRegistry>,
+    ) -> Result<Self, ConfigError> {
+        let schema = set.as_schema_ref();
+        let mut messages = Vec::new();
+        for message_index in 0..schema.messages.as_slice().len() {
+            let layout = crate::storage::try_required_storage(&schema, message_index)
+                .map_err(|_| crate::encoder::schema_error("invalid storage layout"))?;
+            messages.push(DecoderMessageStorage {
+                fields: ManagedSlice::owned(vec![FieldInfo::default(); layout.field_count]),
+                pred_indices: ManagedSlice::owned(vec![0usize; layout.field_count]),
+                field_to_pred: ManagedSlice::owned(vec![None; layout.field_count]),
+                predictors: ManagedSlice::owned(
+                    (0..layout.predictor_count).map(|_| None).collect(),
+                ),
+                states: ManagedSlice::owned(vec![FieldState::Unknown; layout.predictor_count]),
+                opaque_words: ManagedSlice::owned(vec![0u64; layout.opaque_words_per_state]),
+                opaque_bytes: ManagedSlice::owned(vec![0u8; layout.opaque_bytes_per_state]),
+                staging_words: ManagedSlice::owned(vec![0u64; layout.staging_words]),
+                staging_bytes: ManagedSlice::owned(vec![0u8; layout.staging_bytes]),
+                expected_seq: 0,
+                last_wire_ticks: None,
+                last_t: None,
+                stale_run: 0,
+                last_stale_seq: 0,
+                message_id: schema.messages.as_slice()[message_index].id,
+            });
+        }
+        Self::with_storage(
+            &schema,
+            cfg,
+            registry,
+            DecoderStorage {
+                messages: ManagedSlice::owned(messages),
+            },
+        )
+    }
+}
+
+#[cfg(feature = "alloc")]
+fn owned_value(value: DecodedValue<'_>) -> Value {
+    match value {
+        DecodedValue::Scalar(slot) => Value::Scalar(slot),
+        DecodedValue::Str(bytes) => {
+            Value::Str(alloc::string::String::from_utf8_lossy(bytes).into_owned())
+        }
+        DecodedValue::ListWords(words) => {
+            Value::List(words.iter().map(|&word| Slot(word)).collect())
+        }
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<'a, P: PredictorBuilder + 'static> Decoder<'a, P> {
+    /// Parse and apply one frame (allocator-backed output convenience).
+    pub fn feed(&mut self, frame: &[u8]) -> Result<Decoded, DecodeError> {
+        let n_fields = self
+            .message_states
+            .as_slice()
+            .iter()
+            .map(|state| state.fields.len())
+            .max()
+            .unwrap_or(0);
+        let n_pred = self
+            .message_states
+            .as_slice()
+            .iter()
+            .map(|state| state.pred_indices.len())
+            .max()
+            .unwrap_or(0);
+        let mut presence = vec![Presence::Predicted; n_pred];
+        let mut finals = vec![None; n_fields];
+        let mut parsed = ParsedBuf {
+            message_index: 0,
+            seq: 0,
+            wire_ticks: 0,
+            presence: &mut presence,
+            finals: &mut finals,
+        };
+        let mut outputs = vec![
+            DecodedField {
+                validity: Validity::Unknown,
+                value: DecodedValue::Scalar(Slot(0)),
+            };
+            n_fields
+        ];
+        let mut out = DecodedBufStorage {
+            fields: &mut outputs,
+        };
+        let decoded = self.decode_into(frame, &mut parsed, &mut out)?;
+        Ok(Decoded {
+            message_index: decoded.message_index,
+            fields: decoded
+                .fields
+                .iter()
+                .map(|field| FieldOut {
+                    validity: field.validity,
+                    value: owned_value(field.value),
+                })
+                .collect(),
+            missed: decoded.missed,
+            resynced: decoded.resynced,
+        })
+    }
+}
+
+fn matches_staged_opaque<P: PredictorBuilder>(
+    predictor: &P,
+    staged: StagedFinal,
+    sw: &[u64],
+    sb: &[u8],
+    ow: &[u64],
+    ob: &[u8],
+) -> bool {
+    match staged {
+        StagedFinal::Str { off, len } => {
+            predictor.matches_opaque_ref(OpaqueRef::Str(&sb[off..off + len]), ow, ob)
+        }
+        StagedFinal::List { off, len } => {
+            predictor.matches_opaque_ref(OpaqueRef::ListWords(&sw[off..off + len]), ow, ob)
+        }
+        StagedFinal::Bool(flag) => {
+            predictor.matches_opaque_ref(OpaqueRef::Scalar(u64::from(flag)), ow, ob)
+        }
+        StagedFinal::Enum(index) => predictor.matches_opaque_ref(OpaqueRef::Scalar(index), ow, ob),
+        _ => false,
+    }
+}
+
+fn apply_staged_opaque<P: PredictorBuilder>(
+    predictor: &mut P,
+    staged: StagedFinal,
+    sw: &[u64],
+    sb: &[u8],
+    ow: &mut [u64],
+    ob: &mut [u8],
+) -> Result<(), DecodeError> {
+    let value = match staged {
+        StagedFinal::Str { off, len } => OpaqueRef::Str(&sb[off..off + len]),
+        StagedFinal::List { off, len } => OpaqueRef::ListWords(&sw[off..off + len]),
+        StagedFinal::Bool(flag) => OpaqueRef::Scalar(u64::from(flag)),
+        StagedFinal::Enum(index) => OpaqueRef::Scalar(index),
+        _ => return Err(DecodeError::Malformed),
+    };
+    if predictor.update_opaque_ref(value, ow, ob) {
+        Ok(())
+    } else {
+        Err(DecodeError::Malformed)
+    }
+}
+
+fn staged_slot(
+    staged: StagedFinal,
+    child: &crate::encoder::ScalarDesc,
+) -> Result<u64, DecodeError> {
+    Ok(match staged {
+        StagedFinal::Bool(flag) => u64::from(flag),
+        StagedFinal::Enum(index) => index,
+        StagedFinal::Numeric(number) => {
+            let slot_ty = child.slot_ty.ok_or(DecodeError::Malformed)?;
+            numeric_slot(number.value, slot_ty).0
+        }
+        _ => return Err(DecodeError::Malformed),
+    })
+}
+
+fn dec_numeric(value: &StagedFinal) -> Option<NumericFinal> {
+    match value {
+        StagedFinal::Numeric(number) => Some(*number),
+        _ => None,
+    }
+}
+
+fn numeric_slot(value: f64, slot_ty: SlotScalar) -> Slot {
+    match slot_ty {
+        SlotScalar::F64 => Slot::from_f64(value),
+        SlotScalar::F32 => Slot::from_f32(value as f32),
+        SlotScalar::U8 => Slot::from_u8(value as u8),
+        SlotScalar::U16 => Slot::from_u16(value as u16),
+        SlotScalar::U32 => Slot::from_u32(value as u32),
+        SlotScalar::U64 => Slot::from_u64(value as u64),
+        SlotScalar::I8 => Slot::from_i8(value as i8),
+        SlotScalar::I16 => Slot::from_i16(value as i16),
+        SlotScalar::I32 => Slot::from_i32(value as i32),
+        SlotScalar::I64 => Slot::from_i64(value as i64),
+        SlotScalar::Bool => Slot::from_bool(value >= 0.5),
+    }
+}
+
+fn staged_value<'d>(
+    staged: StagedFinal,
+    field: &FieldInfo,
+    staging_words: &'d [u64],
+    staging_bytes: &'d [u8],
+) -> Result<DecodedValue<'d>, DecodeError> {
+    Ok(match staged {
+        StagedFinal::Str { off, len } => {
+            let end = off.checked_add(len).ok_or(DecodeError::Malformed)?;
+            DecodedValue::Str(staging_bytes.get(off..end).ok_or(DecodeError::Malformed)?)
+        }
+        StagedFinal::List { off, len } => {
+            let end = off.checked_add(len).ok_or(DecodeError::Malformed)?;
+            DecodedValue::ListWords(staging_words.get(off..end).ok_or(DecodeError::Malformed)?)
+        }
+        StagedFinal::Enum(index) => DecodedValue::Scalar(Slot(index)),
+        StagedFinal::Bool(flag) => DecodedValue::Scalar(Slot::from_bool(flag)),
+        StagedFinal::Numeric(number) => {
+            let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
+            DecodedValue::Scalar(numeric_slot(number.value, slot_ty))
+        }
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
 fn read_final(
     frame: &[u8],
     bit_pos: &mut usize,
-    message: &MessageSchema,
     field: &FieldInfo,
-    spec: &FieldSchema,
     limit_bits: usize,
     staging_words: &mut [u64],
     staging_bytes: &mut [u8],
@@ -798,19 +1172,17 @@ fn read_final(
 ) -> Result<StagedFinal, DecodeError> {
     match field.kind {
         FieldKind::Str => {
-            let length = read_length(frame, bit_pos, spec.max_len.unwrap_or(0), 8, limit_bits)?;
+            let length = read_length(frame, bit_pos, field.max_len.unwrap_or(0), 8, limit_bits)?;
             let off = *byte_cur;
             let end = off.checked_add(length).ok_or(DecodeError::Malformed)?;
             if end > staging_bytes.len() {
                 return Err(DecodeError::Malformed);
             }
-            for i in 0..length {
-                staging_bytes[off + i] =
+            for index in 0..length {
+                staging_bytes[off + index] =
                     read_bits(frame, *bit_pos, 8).map_err(|_| DecodeError::Malformed)? as u8;
                 *bit_pos += 8;
             }
-            let _ = core::str::from_utf8(&staging_bytes[off..end])
-                .map_err(|_| DecodeError::Malformed)?;
             *byte_cur = end;
             Ok(StagedFinal::Str { off, len: length })
         }
@@ -819,7 +1191,7 @@ fn read_final(
             let length = read_length(
                 frame,
                 bit_pos,
-                spec.max_len.unwrap_or(0),
+                field.max_len.unwrap_or(0),
                 usize::from(child.width),
                 limit_bits,
             )?;
@@ -828,23 +1200,14 @@ fn read_final(
             if end > staging_words.len() {
                 return Err(DecodeError::Malformed);
             }
-            for i in 0..length {
-                let d = read_scalar_desc(
-                    frame,
-                    bit_pos,
-                    &child,
-                    limit_bits,
-                    staging_words,
-                    staging_bytes,
-                    word_cur,
-                    byte_cur,
-                )?;
-                staging_words[off + i] = scalar_staged_to_slot(d, &child)?;
+            for index in 0..length {
+                let staged = read_scalar_desc(frame, bit_pos, &child, limit_bits)?;
+                staging_words[off + index] = staged_slot(staged, &child)?;
             }
             *word_cur = end;
             Ok(StagedFinal::List { off, len: length })
         }
-        _ => read_scalar(frame, bit_pos, message, field, limit_bits),
+        _ => read_scalar(frame, bit_pos, field, limit_bits),
     }
 }
 
@@ -855,7 +1218,7 @@ fn read_length(
     bits_per_item: usize,
     limit_bits: usize,
 ) -> Result<usize, DecodeError> {
-    if *bit_pos + 16 > limit_bits {
+    if bit_pos.checked_add(16).is_none_or(|end| end > limit_bits) {
         return Err(DecodeError::Malformed);
     }
     let length = read_bits(frame, *bit_pos, 16).map_err(|_| DecodeError::Malformed)? as usize;
@@ -866,7 +1229,10 @@ fn read_length(
     let needed = length
         .checked_mul(bits_per_item)
         .ok_or(DecodeError::Malformed)?;
-    if *bit_pos + needed > limit_bits {
+    if bit_pos
+        .checked_add(needed)
+        .is_none_or(|end| end > limit_bits)
+    {
         return Err(DecodeError::Malformed);
     }
     Ok(length)
@@ -875,7 +1241,6 @@ fn read_length(
 fn read_scalar(
     frame: &[u8],
     bit_pos: &mut usize,
-    _message: &MessageSchema,
     field: &FieldInfo,
     limit_bits: usize,
 ) -> Result<StagedFinal, DecodeError> {
@@ -890,16 +1255,12 @@ fn read_scalar(
         limit_bits,
     )
 }
-#[allow(clippy::too_many_arguments)]
+
 fn read_scalar_desc(
     frame: &[u8],
     bit_pos: &mut usize,
     field: &crate::encoder::ScalarDesc,
     limit_bits: usize,
-    _staging_words: &mut [u64],
-    _staging_bytes: &mut [u8],
-    _word_cur: &mut usize,
-    _byte_cur: &mut usize,
 ) -> Result<StagedFinal, DecodeError> {
     read_scalar_raw(
         frame,
@@ -912,6 +1273,7 @@ fn read_scalar_desc(
         limit_bits,
     )
 }
+
 #[allow(clippy::too_many_arguments)]
 fn read_scalar_raw(
     frame: &[u8],
@@ -923,15 +1285,24 @@ fn read_scalar_raw(
     enum_variants_count: u16,
     limit_bits: usize,
 ) -> Result<StagedFinal, DecodeError> {
-    if width > 64 || *bit_pos + usize::from(width) > limit_bits {
+    if width > 64
+        || bit_pos
+            .checked_add(usize::from(width))
+            .is_none_or(|end| end > limit_bits)
+    {
         return Err(DecodeError::Malformed);
     }
     let raw = read_bits(frame, *bit_pos, width).map_err(|_| DecodeError::Malformed)?;
     *bit_pos += usize::from(width);
     match kind {
-        FieldKind::Bool => Ok(StagedFinal::Bool(raw == 1)),
+        FieldKind::Bool => {
+            if raw > 1 {
+                return Err(DecodeError::Malformed);
+            }
+            Ok(StagedFinal::Bool(raw == 1))
+        }
         FieldKind::Enum => {
-            if raw as usize >= enum_variants_count as usize {
+            if raw >= u64::from(enum_variants_count) {
                 return Err(DecodeError::Malformed);
             }
             Ok(StagedFinal::Enum(raw))
@@ -1003,7 +1374,7 @@ mod tests {
         DecoderConfig { resync_n: RESYNC_N }
     }
 
-    fn decoder(set: &SchemaSet) -> Decoder<'_> {
+    fn decoder(set: &SchemaSet) -> Decoder<'static> {
         Decoder::new(set, cfg()).unwrap()
     }
 

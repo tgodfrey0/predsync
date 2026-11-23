@@ -112,12 +112,20 @@ impl PyRegistry {
         let set = parse_schema(&schema_yaml)
             .map_err(|e| PyValueError::new_err(e.to_string()))?
             .set;
-        let msg = set
+        let owned_spec = set
             .messages
+            .get(message)
+            .and_then(|message| message.fields.get(field))
+            .ok_or_else(|| PyValueError::new_err("field index out of range"))?;
+        let schema = set.as_schema_ref();
+        let msg = schema
+            .messages
+            .as_slice()
             .get(message)
             .ok_or_else(|| PyValueError::new_err("message index out of range"))?;
         let spec = msg
             .fields
+            .as_slice()
             .get(field)
             .ok_or_else(|| PyValueError::new_err("field index out of range"))?;
         let finfo = predsync_core::encoder::make_field_info(msg, spec)
@@ -134,7 +142,7 @@ impl PyRegistry {
                     })
                 },
                 &trace,
-                spec,
+                owned_spec,
                 &finfo,
             )
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -195,14 +203,14 @@ impl predsync_core::predictor::Predictor for PyPredictor {
 struct PyEncoder {
     schema_yaml: String,
     info: MessageInfo,
-    encoder: Encoder,
+    encoder: Encoder<'static>,
     _registry: Option<PyRegistry>,
 }
 
 #[pyclass(name = "Decoder", unsendable)]
 struct PyDecoder {
     info: MessageInfo,
-    decoder: Decoder,
+    decoder: Decoder<'static>,
     _registry: Option<PyRegistry>,
 }
 
@@ -295,7 +303,7 @@ impl PyEncoder {
         info.set_item("n_included", n_included)?;
         info.set_item("n_refresh", n_refresh)?;
         info.set_item("n_reset", n_reset)?;
-        info.set_item("bound_applies", enc_info.bound_applies)?;
+        info.set_item("bound_applies", enc_info.bound_applies_vec())?;
         Ok((
             PyBytes::new(py, &frame).into_any().unbind(),
             info.into_any().unbind(),

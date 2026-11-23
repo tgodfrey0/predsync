@@ -33,9 +33,11 @@ fields:
 #[test]
 fn descriptor_parity_all_field_kinds() {
     let set = schema();
-    let msg = &set.messages[0];
+    let schema_ref = set.as_schema_ref();
+    let msg = &schema_ref.messages.as_slice()[0];
     let infos: Vec<_> = msg
         .fields
+        .as_slice()
         .iter()
         .map(|f| make_field_info(msg, f).unwrap())
         .collect();

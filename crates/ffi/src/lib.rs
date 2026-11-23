@@ -161,12 +161,12 @@ pub struct PredsyncRegistry {
 
 /// Opaque handle to one message encoder.
 pub struct PredsyncEncoder {
-    encoder: Encoder,
+    encoder: Encoder<'static>,
 }
 
 /// Opaque handle to one incoming stream decoder.
 pub struct PredsyncDecoder {
-    decoder: Decoder,
+    decoder: Decoder<'static>,
 }
 
 /// Opaque handle to one fully decoded frame.
