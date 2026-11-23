@@ -260,7 +260,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
         offset += 3;
 
         let n_pred = state.pred_indices.len();
-        let presence_bytes = (2usize * n_pred).div_ceil(8);
+        let presence_bytes = (2 * n_pred).div_ceil(8);
         if frame.len() < offset + presence_bytes + 2 {
             return Err(DecodeError::TooShort);
         }
