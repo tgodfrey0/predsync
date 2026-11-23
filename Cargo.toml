@@ -10,7 +10,7 @@ members = [
     "tests/qemu/scenario",
     "examples/generated_example",
 ]
-exclude = ["tests/qemu/firmware"]
+exclude = ["tests/qemu/firmware", "tests/fuzz"]
 resolver = "2"
 
 [workspace.package]

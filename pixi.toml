@@ -8,12 +8,12 @@ maturin = ">=1.16.0,<2"
 pip = ">=26.2.2,<27"
 
 [tasks.fmt]
-cmd = "cargo fmt --all -- --check"
+cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check"
 description = "Check formatting without modifying files"
 
 [tasks.fmt-fix]
-cmd = "cargo fmt --all"
-description = "Apply rustfmt to the workspace"
+cmd = "cargo fmt --all && cargo fmt --manifest-path tests/fuzz/Cargo.toml"
+description = "Apply rustfmt to the workspace and fuzz crate"
 
 [tasks.clippy]
 cmd = "cargo clippy --workspace --all-targets -- -D warnings"
@@ -55,6 +55,26 @@ description = "Cross-build the no_std generated-wrapper example for thumbv7em-no
 [tasks.qemu-determinism]
 cmd = "python tools/qemu_determinism.py"
 description = "Run the Cortex-M4 semihosting scenario and compare its hashes with the host"
+
+[tasks.fuzz-build]
+cmd = "cargo build --manifest-path tests/fuzz/Cargo.toml --bins"
+description = "Build the three libFuzzer targets"
+
+[tasks.fuzz-tests]
+cmd = "cargo test --manifest-path tests/fuzz/Cargo.toml"
+description = "Replay deterministic inputs through every fuzz target body"
+
+[tasks.fuzz-clippy]
+cmd = "cargo clippy --manifest-path tests/fuzz/Cargo.toml --all-targets -- -D warnings"
+description = "Lint the fuzz targets with warnings denied"
+
+[tasks.fuzz]
+cmd = "python tools/run_fuzz.py"
+description = "Run all three fuzz targets for a 60-second total budget"
+
+[tasks.fuzz-acceptance]
+cmd = "python tools/run_fuzz.py --seconds 1800"
+description = "Run the 30-minute M14 fuzzing acceptance stage"
 
 [tasks.reference-model]
 cmd = "python tests/reference/run_vectors.py"
@@ -105,9 +125,9 @@ cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
 description = "Build the manylinux-compatible abi3 wheel"
 
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model"]
+depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model", "fuzz-build", "fuzz-clippy", "fuzz-tests"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]
-depends-on = ["check"]
+depends-on = ["check", "fuzz"]
 description = "Run the full CI task set"

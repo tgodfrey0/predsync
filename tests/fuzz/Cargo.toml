@@ -1,0 +1,38 @@
+[package]
+name = "predsync-fuzz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[lib]
+name = "predsync_fuzz"
+path = "src/lib.rs"
+
+[[bin]]
+name = "decoder_feed"
+path = "fuzz_targets/decoder_feed.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "schema_parse"
+path = "fuzz_targets/schema_parse.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "yaml_to_schema"
+path = "fuzz_targets/yaml_to_schema.rs"
+test = false
+bench = false
+
+[dependencies]
+libfuzzer-sys = "0.4"
+predsync-compiler = { path = "../../crates/compiler" }
+predsync-core = { path = "../../crates/core" }
+predsync-schema = { path = "../../crates/schema" }

@@ -1,4 +1,6 @@
 /target/
+/tests/fuzz/target/
+/tests/fuzz/artifacts/
 /.pixi/
 __pycache__/
 *.pyc

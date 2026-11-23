@@ -100,3 +100,11 @@ Decision: use `qemu-system-arm` with semihosting, on `mps2-an386` with `-cpu cor
 ### M13 execution order
 
 Decision: split M13 into four red-first substeps: (a) trait + generic core + `Custom` kind + build.rs support; (b) runtime registry; (c) no-alloc path; (d) QEMU determinism. Steps (b)-(d) depend on (a). Red tests first for each step, with commits in the usual milestone format.
+
+## M14: Fuzzing (resolved)
+
+Decision: `tests/fuzz` is a standalone Cargo workspace so `libfuzzer-sys` stays out of the main workspace lockfile. The three binaries use the standard `fuzz_targets/` layout and `libfuzzer-sys::fuzz_target!`, so `cargo fuzz` can drive them when installed. `tools/run_fuzz.py` instead supplies the same sanitizer-coverage flags directly and builds with an explicit host target; this works on stable Rust without the nightly-only `-Zsanitizer=address` path and without requiring `cargo-fuzz` in the CI image. ASAN is not enabled; panic detection, debug assertions, coverage feedback and the explicit state-hash assertion are the required safety net.
+
+Decision: the 60-second CI budget is split evenly across the three targets. `FUZZ_SECONDS=1800` selects the 30-minute acceptance run. The seed corpus is copied to a temporary directory before each run, so libFuzzer never rewrites committed seeds; crashes go to the gitignored `tests/fuzz/artifacts/`.
+
+Decision: `decoder_feed` uses the first byte as a schema selector and primes each fresh decoder with one deterministic valid frame before feeding the fuzz bytes. This reaches predictor and opaque-slot paths while still testing the exact `Decoder::feed` entry point. The invariant is checked around every call: if `feed` returns `Err`, the predictor hashes before and after must match. `schema_parse` feeds lossy UTF-8 bytes to the YAML parser. `yaml_to_schema` drives choices in a valid YAML template from fuzz bytes, then runs schema parsing plus Rust and Python code generation on accepted documents.

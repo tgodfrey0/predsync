@@ -42,6 +42,19 @@ pipeline {
                 sh 'pixi run qemu-determinism'
             }
         }
+        stage('fuzz') {
+            steps {
+                sh 'pixi run fuzz'
+            }
+        }
+        stage('fuzz-acceptance') {
+            when {
+                triggeredBy 'TimerTrigger'
+            }
+            steps {
+                sh 'pixi run fuzz-acceptance'
+            }
+        }
         stage('reference-tests') {
             steps {
                 sh 'pixi run reference-tests'
