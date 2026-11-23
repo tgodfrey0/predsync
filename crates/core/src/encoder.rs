@@ -174,7 +174,7 @@ impl FinalValue {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FieldKind {
+pub enum FieldKind {
     Numeric,
     Bool,
     Enum,
@@ -189,7 +189,7 @@ impl FieldKind {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct FieldInfo {
+pub struct FieldInfo {
     pub(crate) kind: FieldKind,
     pub(crate) width: u8,
     pub(crate) quant: Option<QuantSpec>,
@@ -200,7 +200,7 @@ pub(crate) struct FieldInfo {
     pub(crate) element: Option<Box<FieldInfo>>,
 }
 
-pub(crate) enum PredictorState {
+pub enum PredictorState {
     Linear(LinearPredictor),
     Quadratic(QuadraticPredictor),
     Cubic(CubicPredictor),

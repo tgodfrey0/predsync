@@ -218,7 +218,7 @@ fn generate_predictor_set(
     }
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "    fn predict(&mut self, t: u64) -> Option<f64> {{");
+    let _ = writeln!(out, "    fn predict(&self, t: u64) -> Option<f64> {{");
     let _ = writeln!(out, "        match self {{");
     for (vname, _, _) in &variants {
         let _ = writeln!(
@@ -235,6 +235,122 @@ fn generate_predictor_set(
             out,
             "            Self::{vname}(p) => predsync_core::predictor::Predictor::state_hash(p),"
         );
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(
+        out,
+        "impl predsync_core::encoder::PredictorBuilder for PredictorSet {{"
+    );
+    let _ = writeln!(
+        out,
+        "    fn build(spec: &predsync_schema::FieldSchema, field: &predsync_core::encoder::FieldInfo) -> Result<Self, predsync_core::ConfigError> {{"
+    );
+    let _ = writeln!(out, "        let _ = field;");
+    let _ = writeln!(
+        out,
+        "        let window = spec.predictor.as_ref().and_then(|p| p.window).unwrap_or(1) as usize;"
+    );
+    let _ = writeln!(
+        out,
+        "        match spec.predictor.as_ref().map(|p| &p.kind) {{"
+    );
+    for (i, f) in message.fields.iter().enumerate() {
+        let Some(pspec) = &f.predictor else { continue };
+        let vname = format!("Field{}{}", i, pascal(&f.name));
+        match &pspec.kind {
+            predsync_schema::PredictorKind::Linear => {
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_schema::PredictorKind::Linear) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::LinearPredictor::new(window))),",
+                    f.name
+                );
+            }
+            predsync_schema::PredictorKind::Quadratic => {
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_schema::PredictorKind::Quadratic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::QuadraticPredictor::new(window))),",
+                    f.name
+                );
+            }
+            predsync_schema::PredictorKind::Cubic => {
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_schema::PredictorKind::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
+                    f.name
+                );
+            }
+            predsync_schema::PredictorKind::HoldLast => {
+                let ctor = if f.ty.is_opaque() {
+                    "predsync_core::predictor::OpaqueHoldLast::new()".to_string()
+                } else {
+                    "predsync_core::predictor::HoldLastPredictor::new(window)".to_string()
+                };
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_schema::PredictorKind::HoldLast) if spec.name == {:?} => Ok(Self::{vname}({ctor})),",
+                    f.name
+                );
+            }
+            predsync_schema::PredictorKind::Custom(name) => {
+                let path = custom_predictors
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| "predsync_core::predictor::HoldLastPredictor".to_string());
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_schema::PredictorKind::Custom(n)) if n == {:?} && spec.name == {:?} => Ok(Self::{vname}(<{path} as Default>::default())),",
+                    name, f.name
+                );
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "            _ => Err(predsync_core::ConfigError::InvalidSchema(\"unknown predictor field\".into())),"
+    );
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn predict_opaque(&self) -> Option<&predsync_core::Value> {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(out, "            Self::{vname}(p) => p.predict(),");
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => None,");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn matches_opaque(&self, value: &predsync_core::Value) -> bool {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(out, "            Self::{vname}(p) => p.matches(value),");
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => false,");
+        }
+    }
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(
+        out,
+        "    fn update_opaque(&mut self, value: predsync_core::Value) {{"
+    );
+    let _ = writeln!(out, "        match self {{");
+    for (vname, ty, _) in &variants {
+        if ty.contains("OpaqueHoldLast") {
+            let _ = writeln!(out, "            Self::{vname}(p) => p.update(value),");
+        } else {
+            let _ = writeln!(out, "            Self::{vname}(_) => {{}},");
+        }
     }
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
