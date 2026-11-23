@@ -55,10 +55,12 @@ pub fn required_storage(schema: &SchemaRef<'_>, message_index: usize) -> Option<
             | FieldTypeRef::List(_)
             | FieldTypeRef::Enum { .. }
             | FieldTypeRef::EnumNamed(_) => true,
-            FieldTypeRef::Scalar(ref s) => matches!(
-                s,
-                predsync_schema::ScalarType::Enum(_) | predsync_schema::ScalarType::Bool
-            ),
+            FieldTypeRef::Scalar(ref s) => {
+                #[cfg(feature = "alloc")]
+                { matches!(s, predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum(_)) }
+                #[cfg(not(feature = "alloc"))]
+                { matches!(s, predsync_schema::ScalarType::Bool | predsync_schema::ScalarType::Enum) }
+            },
         };
         let has_pred = field.predictor.is_some();
         if has_pred {
