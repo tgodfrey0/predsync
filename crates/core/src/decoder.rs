@@ -60,12 +60,12 @@ enum FieldState {
     ReSync,
 }
 
-struct MessageState<P> {
-    fields: Vec<FieldInfo>,
-    pred_indices: Vec<usize>,
-    field_to_pred: Vec<Option<usize>>,
-    predictors: Vec<P>,
-    states: Vec<FieldState>,
+struct MessageState<'a, P> {
+    fields: crate::managed::ManagedSlice<'a, FieldInfo>,
+    pred_indices: crate::managed::ManagedSlice<'a, usize>,
+    field_to_pred: crate::managed::ManagedSlice<'a, Option<usize>>,
+    predictors: crate::managed::ManagedSlice<'a, P>,
+    states: crate::managed::ManagedSlice<'a, FieldState>,
     expected_seq: u8,
     last_wire_ticks: Option<u16>,
     last_t: Option<u64>,
@@ -82,22 +82,22 @@ struct Parsed {
 }
 
 /// Decoder for one incoming stream; message IDs dispatch within that stream.
-pub struct Decoder<P: crate::encoder::PredictorBuilder = PredictorState> {
+pub struct Decoder<'a, P: crate::encoder::PredictorBuilder = PredictorState> {
     messages: Vec<MessageSchema>,
-    message_states: Vec<MessageState<P>>,
+    message_states: Vec<MessageState<'a, P>>,
     id_byte_present: bool,
     resync_n: u8,
     crc_fail_streak: u32,
 }
 
-impl Decoder<PredictorState> {
+impl Decoder<'_, PredictorState> {
     /// Construct a decoder for every message in `set`.
     pub fn new(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
         Self::with_predictors(set, cfg)
     }
 }
 
-impl Decoder {
+impl Decoder<'_> {
     #[cfg(feature = "alloc")]
     pub fn with_registry(
         set: &SchemaSet,
@@ -108,7 +108,7 @@ impl Decoder {
     }
 }
 
-impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
+impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
     /// Construct a decoder with a custom predictor builder/set.
     pub fn with_predictors(set: &SchemaSet, cfg: DecoderConfig) -> Result<Self, ConfigError> {
         Self::with_predictors_and_registry(set, cfg, None)
@@ -121,11 +121,11 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
     ) -> Result<Self, ConfigError> {
         let mut message_states = Vec::with_capacity(set.messages.len());
         for message in &set.messages {
-            let (fields, pred_indices, field_to_pred) = crate::encoder::build_message_descriptors(message)?;
-            let mut predictors = Vec::with_capacity(pred_indices.len());
-            for &field_index in &pred_indices {
+            let (fields_vec, pred_indices_vec, field_to_pred_vec) = crate::encoder::build_message_descriptors(message)?;
+            let mut predictors_vec = Vec::with_capacity(pred_indices_vec.len());
+            for &field_index in &pred_indices_vec {
                 let spec = &message.fields[field_index];
-                let field = &fields[field_index];
+                let field = &fields_vec[field_index];
                 let ctx = crate::encoder::BuildCtx {
                     #[cfg(feature = "alloc")]
                     registry,
@@ -133,15 +133,15 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
                     _marker: core::marker::PhantomData,
                 };
                 let state = P::build(spec, field, &ctx)?;
-                predictors.push(state);
+                predictors_vec.push(state);
             }
-            let n_pred = pred_indices.len();
+            let n_pred = pred_indices_vec.len();
             message_states.push(MessageState {
-                fields,
-                pred_indices,
-                field_to_pred,
-                predictors,
-                states: vec![FieldState::Unknown; n_pred],
+                fields: crate::managed::ManagedSlice::owned(fields_vec),
+                pred_indices: crate::managed::ManagedSlice::owned(pred_indices_vec),
+                field_to_pred: crate::managed::ManagedSlice::owned(field_to_pred_vec),
+                predictors: crate::managed::ManagedSlice::owned(predictors_vec),
+                states: crate::managed::ManagedSlice::owned(vec![FieldState::Unknown; n_pred]),
                 expected_seq: 0,
                 last_wire_ticks: None,
                 last_t: None,
@@ -226,7 +226,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
         offset += 3;
 
         let n_pred = state.pred_indices.len();
-        let presence_bytes = (2 * n_pred).div_ceil(8);
+        let presence_bytes = (2usize * n_pred).div_ceil(8);
         if frame.len() < offset + presence_bytes + 2 {
             return Err(DecodeError::TooShort);
         }
@@ -341,7 +341,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<P> {
         }
         state.stale_run = 0;
         if first {
-            for predictor in &mut state.predictors {
+            for predictor in state.predictors.as_mut_slice() {
                 predictor.reset();
             }
         }

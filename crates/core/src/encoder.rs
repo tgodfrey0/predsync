@@ -376,13 +376,13 @@ impl PredictorBuilder for PredictorState {
 }
 
 /// Encoder for one message of a schema set.
-pub struct Encoder<P: PredictorBuilder = PredictorState> {
+pub struct Encoder<'a, P: PredictorBuilder = PredictorState> {
     message: MessageSchema,
     id_byte_present: bool,
-    fields: Vec<FieldInfo>,
-    pred_indices: Vec<usize>,
-    field_to_pred: Vec<Option<usize>>,
-    predictors: Vec<PredictorSlot<P>>,
+    fields: crate::managed::ManagedSlice<'a, FieldInfo>,
+    pred_indices: crate::managed::ManagedSlice<'a, usize>,
+    field_to_pred: crate::managed::ManagedSlice<'a, Option<usize>>,
+    predictors: crate::managed::ManagedSlice<'a, PredictorSlot<P>>,
     seq: u8,
     last_t: Option<u64>,
     started: bool,
@@ -391,7 +391,7 @@ pub struct Encoder<P: PredictorBuilder = PredictorState> {
     max_resets_per_frame: u8,
 }
 
-impl Encoder<PredictorState> {
+impl Encoder<'_, PredictorState> {
     /// Construct an encoder for `message_index` in `set`.
     pub fn new(
         set: &SchemaSet,
@@ -402,7 +402,7 @@ impl Encoder<PredictorState> {
     }
 }
 
-impl Encoder {
+impl Encoder<'_> {
     /// Construct an encoder using an explicit runtime registry for custom models.
     #[cfg(feature = "alloc")]
     pub fn with_registry(
@@ -415,7 +415,7 @@ impl Encoder {
     }
 }
 
-impl<P: PredictorBuilder + 'static> Encoder<P> {
+impl<P: PredictorBuilder + 'static> Encoder<'_, P> {
     /// Construct an encoder with a custom predictor builder/set.
     pub fn with_predictors(
         set: &SchemaSet,
@@ -438,12 +438,12 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
             return Err(ConfigError::InvalidMessageIndex);
         };
 
-        let (fields, pred_indices, field_to_pred) = build_message_descriptors(message)?;
+        let (fields_vec, pred_indices_vec, field_to_pred_vec) = build_message_descriptors(message)?;
 
-        let n = pred_indices.len();
-        let mut predictors = Vec::with_capacity(n);
-        for (slot, &field_index) in pred_indices.iter().enumerate() {
-            let field = &fields[field_index];
+        let n = pred_indices_vec.len();
+        let mut predictors_vec = Vec::with_capacity(n);
+        for (slot, &field_index) in pred_indices_vec.iter().enumerate() {
+            let field = &fields_vec[field_index];
             let spec = &message.fields[field_index];
             let ctx = BuildCtx {
                 #[cfg(feature = "alloc")]
@@ -455,7 +455,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
             let refresh = refresh_period(message, &message.fields[field_index]).unwrap_or(0);
             let reset = reset_period(message, &message.fields[field_index]).unwrap_or(0);
             let divider = n as u64;
-            predictors.push(PredictorSlot {
+            predictors_vec.push(PredictorSlot {
                 state,
                 field_index,
                 since_refresh: if refresh == 0 || divider == 0 {
@@ -471,14 +471,14 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
             });
         }
 
-        let default_cap = default_reset_cap(message, &pred_indices, n);
+        let default_cap = default_reset_cap(message, &pred_indices_vec, n);
         Ok(Self {
             message: message.clone(),
             id_byte_present: set.id_byte_present(),
-            fields,
-            pred_indices,
-            field_to_pred,
-            predictors,
+            fields: crate::managed::ManagedSlice::owned(fields_vec),
+            pred_indices: crate::managed::ManagedSlice::owned(pred_indices_vec),
+            field_to_pred: crate::managed::ManagedSlice::owned(field_to_pred_vec),
+            predictors: crate::managed::ManagedSlice::owned(predictors_vec),
             seq: 0,
             last_t: None,
             started: false,
@@ -517,7 +517,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
 
         let mut resets_left = u32::from(self.max_resets_per_frame);
         let mut presence = Vec::with_capacity(self.predictors.len());
-        for slot in &self.predictors {
+        for slot in self.predictors.as_slice() {
             let _field = &self.fields[slot.field_index];
             let reset_period = reset_period(&self.message, &self.message.fields[slot.field_index]);
             let refresh_period =
@@ -633,7 +633,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
                 .map(|s| !s)
                 .collect(),
         };
-        for (slot, &field_index) in self.pred_indices.iter().enumerate() {
+        for (slot, &field_index) in self.pred_indices.as_slice().iter().enumerate() {
             let presence = plan.presence[slot];
             let field = &self.fields[field_index];
             let final_value = &plan.finals[field_index];
@@ -696,7 +696,7 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
 
     /// State hash of each predictor, in predictor-field order.
     pub fn state_hashes(&self) -> impl Iterator<Item = u64> + '_ {
-        self.predictors.iter().map(|slot| slot.state.state_hash())
+        self.predictors.as_slice().iter().map(|slot| slot.state.state_hash())
     }
 
     fn prediction_good_static(
