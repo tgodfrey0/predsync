@@ -490,6 +490,12 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
 
     /// Decide how the next frame would be encoded without changing any state.
     pub fn plan(&self, values: &[Value], now_ns: u64) -> Result<Plan, EncodeError> {
+        let refs: Vec<crate::ValueRef<'_>> = values.iter().map(Value::as_ref).collect();
+        self.plan_ref(&refs, now_ns)
+    }
+
+    /// Decide how the next frame would be encoded from borrowed values.
+    pub fn plan_ref(&self, values: &[crate::ValueRef<'_>], now_ns: u64) -> Result<Plan, EncodeError> {
         if values.len() != self.fields.len() {
             return Err(EncodeError::WrongValueCount);
         }
@@ -500,11 +506,11 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
 
         let mut finals = Vec::with_capacity(values.len());
         for (index, value) in values.iter().enumerate() {
-            finals.push(normalise(
+            finals.push(normalise_ref(
                 &self.message,
                 &self.message.fields[index],
                 &self.fields[index],
-                value,
+                value.clone(),
                 index,
             )?);
         }
@@ -674,6 +680,17 @@ impl<P: PredictorBuilder + 'static> Encoder<P> {
         out: &mut [u8],
     ) -> Result<EncodeInfo, EncodeError> {
         let plan = self.plan(values, now_ns)?;
+        self.commit(plan, out)
+    }
+
+    /// Plan and commit borrowed values in one call.
+    pub fn encode_ref(
+        &mut self,
+        values: &[crate::ValueRef<'_>],
+        now_ns: u64,
+        out: &mut [u8],
+    ) -> Result<EncodeInfo, EncodeError> {
+        let plan = self.plan_ref(values, now_ns)?;
         self.commit(plan, out)
     }
 
@@ -1009,19 +1026,19 @@ fn default_reset_cap(message: &MessageSchema, pred_indices: &[usize], n: usize) 
 }
 
 fn normalise_typed(
-    message: &MessageSchema,
+    _message: &MessageSchema,
     spec: &FieldSchema,
+    _field: &FieldInfo,
     ty: &SchemaScalar,
     input: &Value,
     index: usize,
 ) -> Result<FinalValue, EncodeError> {
     match ty {
-        SchemaScalar::Enum(name) => {
+        SchemaScalar::Enum(_name) => {
             let Value::Scalar(slot) = input else {
                 return Err(EncodeError::InvalidValue(index));
             };
-            let variants = enum_variants(message, name).ok_or(EncodeError::InvalidValue(index))?;
-            if slot.0 as usize >= variants.len() {
+            if slot.0 >= u64::from(_field.enum_variants) {
                 return Err(EncodeError::InvalidValue(index));
             }
             Ok(FinalValue::Enum(slot.0))
@@ -1055,27 +1072,54 @@ fn normalise_typed(
     }
 }
 
-fn normalise(
-    message: &MessageSchema,
+
+fn normalise_typed_list_elem(
     spec: &FieldSchema,
-    _field: &FieldInfo,
-    input: &Value,
+    elem: ScalarDesc,
+    ty: &SchemaScalar,
+    item: Slot,
+    index: usize,
+) -> Result<FinalValue, EncodeError> {
+    match ty {
+        SchemaScalar::Enum(_) => {
+            if item.0 >= u64::from(elem.enum_variants) { return Err(EncodeError::InvalidValue(index)); }
+            Ok(FinalValue::Enum(item.0))
+        }
+        SchemaScalar::Bool => {
+            if item.0 > 1 { return Err(EncodeError::InvalidValue(index)); }
+            Ok(FinalValue::Bool(item.0 == 1))
+        }
+        numeric => {
+            let slot_ty = slot_scalar(numeric).ok_or(EncodeError::InvalidValue(index))?;
+            let sample = item.to_f64(slot_ty);
+            if !sample.is_finite() { return Err(EncodeError::NonFinite(index)); }
+            let quantisation = quant_spec(numeric, spec);
+            let (value, q, saturated) = truth_value(sample, quantisation.as_ref(), slot_ty);
+            Ok(FinalValue::Numeric(NumericFinal { value, q, saturated }))
+        }
+    }
+}
+fn normalise_ref(
+    _message: &MessageSchema,
+    spec: &FieldSchema,
+    field: &FieldInfo,
+    input: crate::ValueRef<'_>,
     index: usize,
 ) -> Result<FinalValue, EncodeError> {
     match &spec.ty {
-        FieldType::Scalar(ty) => normalise_typed(message, spec, ty, input, index),
+        FieldType::Scalar(ty) => normalise_typed_ref(spec, field, ty, input, index),
         FieldType::String => match input {
-            Value::Str(text) => {
+            crate::ValueRef::Str(text) => {
                 let limit = usize::from(spec.max_len.unwrap_or(0));
                 if text.len() > limit {
                     return Err(EncodeError::TooLong(index));
                 }
-                Ok(FinalValue::Str(text.clone()))
+                Ok(FinalValue::Str(String::from(text)))
             }
             _ => Err(EncodeError::InvalidValue(index)),
         },
         FieldType::List(element_ty) => {
-            let Value::List(items) = input else {
+            let crate::ValueRef::List(items) = input else {
                 return Err(EncodeError::InvalidValue(index));
             };
             let limit = usize::from(spec.max_len.unwrap_or(0));
@@ -1083,18 +1127,53 @@ fn normalise(
                 return Err(EncodeError::TooLong(index));
             }
             let mut finals = Vec::with_capacity(items.len());
+            let elem_desc = field.element.ok_or(EncodeError::InvalidValue(index))?;
             for item in items {
-                finals.push(normalise_typed(
-                    message,
-                    spec,
-                    element_ty,
-                    &Value::Scalar(*item),
-                    index,
-                )?);
+                finals.push(normalise_typed_list_elem(spec, elem_desc, element_ty, *item, index)?);
             }
             Ok(FinalValue::List(finals))
         }
     }
+}
+
+fn normalise_typed_ref(
+    spec: &FieldSchema,
+    field: &FieldInfo,
+    ty: &SchemaScalar,
+    input: crate::ValueRef<'_>,
+    index: usize,
+) -> Result<FinalValue, EncodeError> {
+    match ty {
+        SchemaScalar::Enum(_) => {
+            let crate::ValueRef::Scalar(slot) = input else { return Err(EncodeError::InvalidValue(index)); };
+            if slot.0 >= u64::from(field.enum_variants) { return Err(EncodeError::InvalidValue(index)); }
+            Ok(FinalValue::Enum(slot.0))
+        }
+        SchemaScalar::Bool => {
+            let crate::ValueRef::Scalar(slot) = input else { return Err(EncodeError::InvalidValue(index)); };
+            if slot.0 > 1 { return Err(EncodeError::InvalidValue(index)); }
+            Ok(FinalValue::Bool(slot.0 == 1))
+        }
+        numeric => {
+            let slot_ty = slot_scalar(numeric).ok_or(EncodeError::InvalidValue(index))?;
+            let crate::ValueRef::Scalar(slot) = input else { return Err(EncodeError::InvalidValue(index)); };
+            let sample = slot.to_f64(slot_ty);
+            if !sample.is_finite() { return Err(EncodeError::NonFinite(index)); }
+            let quantisation = quant_spec(numeric, spec);
+            let (value, q, saturated) = truth_value(sample, quantisation.as_ref(), slot_ty);
+            Ok(FinalValue::Numeric(NumericFinal { value, q, saturated }))
+        }
+    }
+}
+
+fn normalise(
+    message: &MessageSchema,
+    spec: &FieldSchema,
+    _field: &FieldInfo,
+    input: &Value,
+    index: usize,
+) -> Result<FinalValue, EncodeError> {
+    normalise_ref(message, spec, _field, input.as_ref(), index)
 }
 
 pub(crate) fn numeric_final(value: &FinalValue) -> Option<&NumericFinal> {
