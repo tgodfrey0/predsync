@@ -8,8 +8,8 @@ use crate::{
     bits::read_bits,
     crc::crc16,
     encoder::{
-        FieldInfo, FieldKind, FinalValue, NumericFinal, PredictorState, Presence, enum_variants,
-        make_field_info, numeric_final, quant_bounds, update_predictor,
+        FieldInfo, FieldKind, NumericFinal, PredictorState, Presence, enum_variants,
+        make_field_info, numeric_final, quant_bounds,
     },
     quant::{deliver, final_value as finalise_value, quantised_value},
     slot::{ScalarType as SlotScalar, Slot},
@@ -73,12 +73,72 @@ struct MessageState<'a, P> {
     last_stale_seq: u8,
 }
 
+
+#[derive(Debug, Clone, PartialEq)]
+enum DecFinal {
+    Numeric(NumericFinal),
+    Bool(bool),
+    Enum(u64),
+    Str(String),
+    List(Vec<Slot>),
+}
+impl DecFinal {
+    fn as_value(&self, ty: &predsync_schema::FieldType) -> Value {
+        match (self, ty) {
+            (Self::Str(t), _) => Value::Str(t.clone()),
+            (Self::List(items), _) => Value::List(items.clone()),
+            (Self::Enum(i), _) => Value::Scalar(Slot(*i)),
+            (Self::Bool(b), _) => Value::Scalar(Slot::from_bool(*b)),
+            (Self::Numeric(n), predsync_schema::FieldType::Scalar(s)) => Value::Scalar(match s {
+                predsync_schema::ScalarType::F64 => Slot::from_f64(n.value),
+                predsync_schema::ScalarType::F32 => Slot::from_f32(n.value as f32),
+                predsync_schema::ScalarType::U8 => Slot::from_u8(n.value as u8),
+                predsync_schema::ScalarType::U16 => Slot::from_u16(n.value as u16),
+                predsync_schema::ScalarType::U32 => Slot::from_u32(n.value as u32),
+                predsync_schema::ScalarType::U64 => Slot::from_u64(n.value as u64),
+                predsync_schema::ScalarType::I8 => Slot::from_i8(n.value as i8),
+                predsync_schema::ScalarType::I16 => Slot::from_i16(n.value as i16),
+                predsync_schema::ScalarType::I32 => Slot::from_i32(n.value as i32),
+                predsync_schema::ScalarType::I64 => Slot::from_i64(n.value as i64),
+                predsync_schema::ScalarType::Bool => Slot::from_bool(n.value >= 0.5),
+                predsync_schema::ScalarType::Enum(_) => Slot(n.value as u64),
+            }),
+            _ => Value::Scalar(Slot(0)),
+        }
+    }
+}
+fn dec_to_slot(d: DecFinal, child: &crate::encoder::ScalarDesc) -> Result<Slot, DecodeError> {
+    Ok(match d {
+        DecFinal::Bool(b) => Slot::from_bool(b),
+        DecFinal::Enum(e) => Slot(e),
+        DecFinal::Numeric(n) => {
+            let sty = child.slot_ty.ok_or(DecodeError::Malformed)?;
+            match sty {
+                SlotScalar::F64 => Slot::from_f64(n.value),
+                SlotScalar::F32 => Slot::from_f32(n.value as f32),
+                SlotScalar::U8 => Slot::from_u8(n.value as u8),
+                SlotScalar::U16 => Slot::from_u16(n.value as u16),
+                SlotScalar::U32 => Slot::from_u32(n.value as u32),
+                SlotScalar::U64 => Slot::from_u64(n.value as u64),
+                SlotScalar::I8 => Slot::from_i8(n.value as i8),
+                SlotScalar::I16 => Slot::from_i16(n.value as i16),
+                SlotScalar::I32 => Slot::from_i32(n.value as i32),
+                SlotScalar::I64 => Slot::from_i64(n.value as i64),
+                SlotScalar::Bool => Slot::from_bool(n.value >= 0.5),
+            }
+        }
+        _ => return Err(DecodeError::Malformed),
+    })
+}
+fn dec_numeric(v: &DecFinal) -> Option<NumericFinal> {
+    match v { DecFinal::Numeric(n) => Some(*n), _ => None }
+}
 struct Parsed {
     message_index: usize,
     seq: u8,
     wire_ticks: u16,
     presence: Vec<Presence>,
-    finals: Vec<Option<FinalValue>>,
+    finals: Vec<Option<DecFinal>>,
 }
 
 /// Decoder for one incoming stream; message IDs dispatch within that stream.
@@ -374,7 +434,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
                     } else {
                         let slot_ty = field.slot_ty.ok_or(DecodeError::Malformed)?;
                         predictor.predict(t).map(|guess| {
-                            FinalValue::Numeric(NumericFinal {
+                            DecFinal::Numeric(NumericFinal {
                                 value: deliver(guess, field.quant.as_ref(), slot_ty),
                                 q: None,
                                 saturated: false,
@@ -398,8 +458,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
                 }
                 Presence::Included => {
                     let final_value = final_value.ok_or(DecodeError::Malformed)?;
-                    update_predictor(predictor, field, final_value, t)
-                        .map_err(|_| DecodeError::Malformed)?;
+                    if field.kind.is_opaque() { predictor.update_opaque(final_value.as_value(&spec.ty)); } else { let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?; predictor.update(t, n.value).map_err(|_| DecodeError::Malformed)?; }
                     out.push(FieldOut {
                         validity: Validity::Valid,
                         value: final_value.as_value(&spec.ty),
@@ -415,7 +474,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
                                 predictor.predict(t),
                                 field.slot_ty,
                                 field.tolerance.as_ref(),
-                                numeric_final(final_value),
+                                dec_numeric(final_value).as_ref(),
                             ) {
                                 (Some(guess), Some(slot_ty), Some(tolerance), Some(number)) => {
                                     within_tol(
@@ -432,8 +491,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
                             resynced = true;
                         }
                     }
-                    update_predictor(predictor, field, final_value, t)
-                        .map_err(|_| DecodeError::Malformed)?;
+                    if field.kind.is_opaque() { predictor.update_opaque(final_value.as_value(&spec.ty)); } else { let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?; predictor.update(t, n.value).map_err(|_| DecodeError::Malformed)?; }
                     out.push(FieldOut {
                         validity: Validity::Valid,
                         value: final_value.as_value(&spec.ty),
@@ -442,8 +500,7 @@ impl<P: crate::encoder::PredictorBuilder + 'static> Decoder<'_, P> {
                 Presence::Reset => {
                     let final_value = final_value.ok_or(DecodeError::Malformed)?;
                     predictor.reset();
-                    update_predictor(predictor, field, final_value, t)
-                        .map_err(|_| DecodeError::Malformed)?;
+                    if field.kind.is_opaque() { predictor.update_opaque(final_value.as_value(&spec.ty)); } else { let n = dec_numeric(final_value).ok_or(DecodeError::Malformed)?; predictor.update(t, n.value).map_err(|_| DecodeError::Malformed)?; }
                     *field_state = FieldState::Trusted;
                     out.push(FieldOut {
                         validity: Validity::Valid,
@@ -472,7 +529,7 @@ fn read_final(
     field: &FieldInfo,
     spec: &FieldSchema,
     limit_bits: usize,
-) -> Result<FinalValue, DecodeError> {
+) -> Result<DecFinal, DecodeError> {
     match field.kind {
         FieldKind::Str => {
             let length = read_length(frame, bit_pos, spec.max_len.unwrap_or(0), 8, limit_bits)?;
@@ -483,22 +540,17 @@ fn read_final(
                 *bit_pos += 8;
             }
             let text = core::str::from_utf8(&bytes).map_err(|_| DecodeError::Malformed)?;
-            Ok(FinalValue::Str(String::from(text)))
+            Ok(DecFinal::Str(String::from(text)))
         }
         FieldKind::List => {
             let child = field.element.ok_or(DecodeError::Malformed)?;
-            let length = read_length(
-                frame,
-                bit_pos,
-                spec.max_len.unwrap_or(0),
-                usize::from(child.width),
-                limit_bits,
-            )?;
+            let length = read_length(frame, bit_pos, spec.max_len.unwrap_or(0), usize::from(child.width), limit_bits)?;
             let mut items = Vec::with_capacity(length);
             for _ in 0..length {
-                items.push(read_scalar_desc(frame, bit_pos, &child, limit_bits)?);
+                let d = read_scalar_desc(frame, bit_pos, &child, limit_bits)?;
+                items.push(dec_to_slot(d, &child)?);
             }
-            Ok(FinalValue::List(items))
+            Ok(DecFinal::List(items))
         }
         _ => read_scalar(frame, bit_pos, message, field, limit_bits),
     }
@@ -528,21 +580,21 @@ fn read_length(
     Ok(length)
 }
 
-fn read_scalar(frame: &[u8], bit_pos: &mut usize, _message: &MessageSchema, field: &FieldInfo, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+fn read_scalar(frame: &[u8], bit_pos: &mut usize, _message: &MessageSchema, field: &FieldInfo, limit_bits: usize) -> Result<DecFinal, DecodeError> {
     read_scalar_raw(frame, bit_pos, field.kind, field.width, field.quant.as_ref(), field.slot_ty, field.enum_variants, limit_bits)
 }
-fn read_scalar_desc(frame: &[u8], bit_pos: &mut usize, field: &crate::encoder::ScalarDesc, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+fn read_scalar_desc(frame: &[u8], bit_pos: &mut usize, field: &crate::encoder::ScalarDesc, limit_bits: usize) -> Result<DecFinal, DecodeError> {
     read_scalar_raw(frame, bit_pos, field.kind, field.width, field.quant.as_ref(), field.slot_ty, field.enum_variants, limit_bits)
 }
-fn read_scalar_raw(frame: &[u8], bit_pos: &mut usize, kind: FieldKind, width: u8, quant: Option<&crate::quant::QuantSpec>, slot_ty: Option<SlotScalar>, enum_variants_count: u16, limit_bits: usize) -> Result<FinalValue, DecodeError> {
+fn read_scalar_raw(frame: &[u8], bit_pos: &mut usize, kind: FieldKind, width: u8, quant: Option<&crate::quant::QuantSpec>, slot_ty: Option<SlotScalar>, enum_variants_count: u16, limit_bits: usize) -> Result<DecFinal, DecodeError> {
     if width > 64 || *bit_pos + usize::from(width) > limit_bits { return Err(DecodeError::Malformed); }
     let raw = read_bits(frame, *bit_pos, width).map_err(|_| DecodeError::Malformed)?;
     *bit_pos += usize::from(width);
     match kind {
-        FieldKind::Bool => Ok(FinalValue::Bool(raw == 1)),
+        FieldKind::Bool => Ok(DecFinal::Bool(raw == 1)),
         FieldKind::Enum => {
             if raw as usize >= enum_variants_count as usize { return Err(DecodeError::Malformed); }
-            Ok(FinalValue::Enum(raw))
+            Ok(DecFinal::Enum(raw))
         }
         FieldKind::Numeric => {
             let slot_ty = slot_ty.ok_or(DecodeError::Malformed)?;
@@ -551,7 +603,7 @@ fn read_scalar_raw(frame: &[u8], bit_pos: &mut usize, kind: FieldKind, width: u8
                     let (low, _) = quant_bounds(quantisation).ok_or(DecodeError::Malformed)?;
                     low.checked_add(raw as i64).ok_or(DecodeError::Malformed)?
                 } else { sign_extend(raw, width) };
-                return Ok(FinalValue::Numeric(NumericFinal { value: quantised_value(q, quantisation, slot_ty), q: Some(q), saturated: false }));
+                return Ok(DecFinal::Numeric(NumericFinal { value: quantised_value(q, quantisation, slot_ty), q: Some(q), saturated: false }));
             }
             let value = match slot_ty {
                 SlotScalar::F32 => finalise_value(f32::from_bits(raw as u32) as f64, SlotScalar::F32),
@@ -559,7 +611,7 @@ fn read_scalar_raw(frame: &[u8], bit_pos: &mut usize, kind: FieldKind, width: u8
                 SlotScalar::I8 | SlotScalar::I16 | SlotScalar::I32 | SlotScalar::I64 => finalise_value(sign_extend(raw, width) as f64, slot_ty),
                 _ => finalise_value(raw as f64, slot_ty),
             };
-            Ok(FinalValue::Numeric(NumericFinal { value, q: None, saturated: false }))
+            Ok(DecFinal::Numeric(NumericFinal { value, q: None, saturated: false }))
         }
         FieldKind::Str | FieldKind::List => Err(DecodeError::Malformed),
     }
