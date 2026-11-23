@@ -104,4 +104,5 @@
 
 ## M13. No-alloc path and custom predictors (in progress)
 
-- M13a (red): started. Locked decisions recorded in `QUESTIONS.md`. Writing red tests first for predictor trait/conformance, custom predictor schema/build plumbing, and builder unknown-name rejection.
+- M13a (done): added red tests for predictor trait/conformance and custom predictor schema/build plumbing, then implemented object-safe `Predictor` trait + `check_predictor` (existing predictor trace format), `PredictorKind::Custom(String)` with ordered `params`/optional `version` and schema `predictor_fingerprint`, `Builder::custom_predictor(...)` with unknown-name build failure, generic `Encoder<P: PredictorBuilder>/Decoder<P: PredictorBuilder>` with default `PredictorState`, and generated schema `PredictorSet` implementing `Predictor` + `PredictorBuilder`. `pixi run tests`, `pixi run check`, and `pixi run ci` pass.
+- M13b-d: pending (runtime registry, no-alloc path, QEMU determinism).
