@@ -201,12 +201,24 @@ pub fn scalar_word(slot: crate::Slot) -> u64 {
 }
 
 /// Canonicalize a numeric list element. Quantized: sign-extended q as u64 bits.
-/// Unquantized: raw wire bits.
+/// Unquantized: raw wire bits as stored in Slot.
 pub fn numeric_list_word(value: f64, q: Option<i64>, slot_ty: crate::slot::ScalarType) -> u64 {
     if let Some(q) = q {
         return q as u64;
     }
-    crate::Slot::from_numeric(value, slot_ty).0
+    match slot_ty {
+        crate::slot::ScalarType::Bool => crate::Slot::from_bool(value >= 0.5).0,
+        crate::slot::ScalarType::U8 => crate::Slot::from_u8(value as u8).0,
+        crate::slot::ScalarType::U16 => crate::Slot::from_u16(value as u16).0,
+        crate::slot::ScalarType::U32 => crate::Slot::from_u32(value as u32).0,
+        crate::slot::ScalarType::U64 => crate::Slot::from_u64(value as u64).0,
+        crate::slot::ScalarType::I8 => crate::Slot::from_i8(value as i8).0,
+        crate::slot::ScalarType::I16 => crate::Slot::from_i16(value as i16).0,
+        crate::slot::ScalarType::I32 => crate::Slot::from_i32(value as i32).0,
+        crate::slot::ScalarType::I64 => crate::Slot::from_i64(value as i64).0,
+        crate::slot::ScalarType::F32 => crate::Slot::from_f32(value as f32).0,
+        crate::slot::ScalarType::F64 => crate::Slot::from_f64(value).0,
+    }
 }
 
 impl<'a> OpaquePoolState<'a> {
