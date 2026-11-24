@@ -1,8 +1,8 @@
 # Python API
 
 The Python extension is built with PyO3 and published as an abi3 wheel for
-CPython 3.10 and newer. The complete generated reference is written by pdoc to
-`docs/site/api/python/index.html`.
+CPython 3.10 and newer. The complete generated reference is
+[here](https://predsync.tgodfrey.com/api/python/index.html).
 
 ## Encoder and decoder
 

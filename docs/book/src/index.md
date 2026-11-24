@@ -54,3 +54,9 @@ Start with a [quickstart](quickstart/index.md), then read the
 choosing an [API](api/index.md). Embedded users should also read
 [Embedded and no-alloc use](embedded.md). The examples chapters show complete
 host programs for UDP, serial/COBS, ROS 2 and generated wrappers.
+
+The generated API references are one click away:
+
+- [Rust API (rustdoc)](https://predsync.tgodfrey.com/api/rust/index.html)
+- [Python API (pdoc)](https://predsync.tgodfrey.com/api/python/index.html)
+- [C API (Doxygen)](https://predsync.tgodfrey.com/api/c/html/index.html)

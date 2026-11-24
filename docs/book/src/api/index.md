@@ -4,9 +4,9 @@ predsync exposes the same protocol through four surfaces:
 
 | Surface | Generated reference | Use it when |
 |---|---|---|
-| Rust core and compiler | `docs/site/api/rust/` | You need the alloc API, fixed-storage API, schema compiler or generated wrappers in Rust. |
-| Python bindings | `docs/site/api/python/` | You are writing host code in Python. |
-| C ABI | `docs/site/api/c/` | You need a stable C interface from C, C++ or another FFI-capable language. |
+| Rust core and compiler | [Rust API (rustdoc)](https://predsync.tgodfrey.com/api/rust/index.html) | You need the alloc API, fixed-storage API, schema compiler or generated wrappers in Rust. |
+| Python bindings | [Python API (pdoc)](https://predsync.tgodfrey.com/api/python/index.html) | You are writing host code in Python. |
+| C ABI | [C API (Doxygen)](https://predsync.tgodfrey.com/api/c/html/index.html) | You need a stable C interface from C, C++ or another FFI-capable language. |
 | Generated wrappers | Language API references | You want typed message structs instead of hand-built value arrays. |
 
 Build all references with `pixi run docs` and open `docs/site/index.html`. The

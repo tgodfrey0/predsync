@@ -58,8 +58,11 @@ nightly-only stage.
 
 On every push to `main`, the documentation workflow runs `pixi run docs` and
 publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
-GitHub Pages. The site root redirects to
-<https://predsync.tgodfrey.com/book/index.html>.
+GitHub Pages. The site root is a landing page with direct links to the book, the
+[Rust API](https://predsync.tgodfrey.com/api/rust/index.html), the
+[Python API](https://predsync.tgodfrey.com/api/python/index.html) and the
+[C API](https://predsync.tgodfrey.com/api/c/html/index.html). The canonical
+documentation URL remains <https://predsync.tgodfrey.com/book/index.html>.
 
 ## Release metadata
 

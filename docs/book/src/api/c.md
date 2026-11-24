@@ -1,8 +1,9 @@
 # C API
 
-The C ABI is declared in `crates/ffi/include/predsync.h` and documented by
-Doxygen into `docs/site/api/c/html/index.html`. Regenerate the header with
-`pixi run c-header`; `pixi run c-header-check` fails if it is stale.
+The C ABI is declared in `crates/ffi/include/predsync.h`. The complete generated
+reference is [here](https://predsync.tgodfrey.com/api/c/html/index.html).
+Regenerate the header with `pixi run c-header`; `pixi run c-header-check` fails
+if it is stale.
 
 ## Handle and status model
 

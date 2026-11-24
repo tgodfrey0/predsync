@@ -41,8 +41,11 @@ Versioning.
   `Telemetry` message.
 - README documentation links now point at the published site instead of the
   source Markdown files.
-- The published site root redirects to the mdBook at
-  <https://predsync.tgodfrey.com/book/index.html>.
+- The published site root is a landing page with direct links to the mdBook and
+  the generated rustdoc, pdoc and Doxygen references. The canonical
+  documentation URL remains <https://predsync.tgodfrey.com/book/index.html>.
+- Guarantee documentation now labels the gap-rule table as a counterfactual
+  estimate rather than observed bandwidth.
 
 ## [0.1.0] - 2026-11-24
 

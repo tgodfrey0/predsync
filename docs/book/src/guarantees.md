@@ -20,13 +20,21 @@ Each run includes adjacent reordering, duplication and single-bit payload
 corruption. The decoder uses `resync_n = 1`; the encoder uses `K = 8`,
 `K_R = 32` and `max_resets_per_frame = 8`.
 
-## Measured gap-rule cost
+## Gap-rule cost (counterfactual)
 
-The conservative gap rule has a bandwidth cost if the sender could know when a
-receiver is untrusted. The report measures the extra bytes the sender would
-need if it forced true values during untrusted windows:
+These numbers are **not observed bandwidth**. The sender has no feedback, so its
+frames are identical whether or not the receiver has lost data. The table
+estimates what a sender with feedback would spend if it sent true values instead
+of compact `Predicted` values during windows where receiver fields are
+untrusted.
 
-| Loss profile | Extra bytes per committed frame |
+For each delivered frame, the test adds a field's payload cost when that field
+was untrusted before the frame and the frame used `Predicted`. It divides the
+total by all committed frames (`200 × 192 = 38,400`). In the guarantee signal,
+the five numeric fields and the enum each cost 1 byte, the string costs 7 bytes
+and the list costs 4 bytes.
+
+| Loss profile | Hypothetical extra bytes per committed frame |
 |---|---:|
 | 0% (clean) | 0.000 |
 | 5% Bernoulli | 6.341 |
@@ -51,7 +59,7 @@ did not change them, and two identical simulations produced identical bytes.
 
 `pixi run qemu-determinism` runs the same no-alloc scenario on the host and on a
 Cortex-M4 under QEMU. It compares frame bytes, decoded views and encoder/decoder
-state hashes. Current digests are recorded in `docs/progress.md`.
+state hashes, and fails if any digest differs between the two targets.
 
 ## Scope limits
 
