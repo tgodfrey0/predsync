@@ -55,7 +55,9 @@ choosing an [API](api/index.md). Embedded users should also read
 [Embedded and no-alloc use](embedded.md). The examples chapters show complete
 host programs for UDP, serial/COBS, ROS 2 and generated wrappers.
 
-The generated API references are one click away:
+## API Documentation
+
+The generated API references are available for each language:
 
 - [Rust API (rustdoc)](https://predsync.tgodfrey.com/api/rust/index.html)
 - [Python API (pdoc)](https://predsync.tgodfrey.com/api/python/index.html)
