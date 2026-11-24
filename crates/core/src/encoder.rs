@@ -2151,7 +2151,7 @@ pub(crate) mod tests {
             "  - name: x",
             "    type: f64",
             "    quantise: 1.0",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 1.0}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2175,7 +2175,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2202,7 +2202,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2227,15 +2227,15 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 0.1}",
             "  - name: y",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: z",
             "    type: u16",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2267,7 +2267,7 @@ pub(crate) mod tests {
             "    type: u8",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2297,16 +2297,16 @@ pub(crate) mod tests {
             "fields:",
             "  - name: a",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "    reset: 5",
             "  - name: b",
             "    type: f64",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 0.1}",
             "  - name: c",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2345,7 +2345,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&failed, config());
@@ -2363,7 +2363,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: cubic, window: 4}",
+            "    predictor: {type: cubic, window: 4}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut unavailable_encoder = make_encoder(&unavailable, config());
@@ -2384,7 +2384,7 @@ pub(crate) mod tests {
             "  - name: x",
             "    type: f64",
             "    quantise: 0.5",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.5}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2410,7 +2410,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2446,7 +2446,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2480,19 +2480,19 @@ pub(crate) mod tests {
             "fields:",
             "  - name: a",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: b",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: c",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: d",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let encoder = make_encoder(&set, config());
@@ -2511,15 +2511,15 @@ pub(crate) mod tests {
             "fields:",
             "  - name: a",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: b",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: c",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(
@@ -2553,11 +2553,11 @@ pub(crate) mod tests {
             "fields:",
             "  - name: a",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: b",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(
@@ -2585,7 +2585,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2608,7 +2608,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2657,7 +2657,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: y",
             "    type: f64",
@@ -2688,7 +2688,7 @@ pub(crate) mod tests {
             "    type: f64",
             "    quantise: 1.0",
             "    range: [-1.0, 1.0]",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 1.0}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -2710,16 +2710,16 @@ pub(crate) mod tests {
             "fields:",
             "  - name: a",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "    reset: 2",
             "  - name: b",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: c",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: fixed",
             "    type: u8",
@@ -2842,9 +2842,9 @@ pub(crate) mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 2",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "  - name: values",
-            "    type: \"list[u8]\"",
+            "    type: [u8]",
             "    max_len: 2",
         ]);
         let encoder = make_encoder(&set, config());
@@ -2870,7 +2870,7 @@ pub(crate) mod tests {
             "  - name: count",
             "    type: u8",
             "  - name: values",
-            "    type: \"list[u8]\"",
+            "    type: [u8]",
             "    max_len: 2",
         ]);
         let encoder = make_encoder(&set, config());
@@ -2917,7 +2917,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: mode",
             "    type: Status",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let encoder = make_encoder(&set, config());
         let hashes = encoder.state_hashes().collect::<Vec<_>>();
@@ -2936,7 +2936,7 @@ pub(crate) mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
         let mut out = vec![0u8; 64];
@@ -2960,9 +2960,9 @@ pub(crate) mod tests {
             "name: lists",
             "fields:",
             "  - name: ids",
-            "    type: \"list[u16]\"",
+            "    type: [u16]",
             "    max_len: 4",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
         let mut out = vec![0u8; 64];
@@ -2991,7 +2991,7 @@ pub(crate) mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
         let __iv1 = [Value::Str("hello".into())];
@@ -3014,7 +3014,7 @@ pub(crate) mod tests {
             "name: long_list",
             "fields:",
             "  - name: ids",
-            "    type: \"list[u64]\"",
+            "    type: [u64]",
             "    max_len: 32",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -3043,7 +3043,7 @@ pub(crate) mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
         let mut out = vec![0u8; 64];
@@ -3073,11 +3073,11 @@ pub(crate) mod tests {
             "name: opaque_saturation",
             "fields:",
             "  - name: values",
-            "    type: \"list[f64]\"",
+            "    type: [f64]",
             "    max_len: 4",
             "    quantise: 1.0",
             "    range: [-1.0, 1.0]",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut encoder = make_encoder(&set, config());
         let mut out = vec![0u8; 64];
@@ -3102,7 +3102,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: linear, window: 2}",
+            "    predictor: {type: linear, window: 2}",
             "    tolerance: {abs: 0.1}",
         ]);
         let run = |tick_ns: u64| {
@@ -3153,7 +3153,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());
@@ -3182,7 +3182,7 @@ pub(crate) mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ]);
         let mut encoder = make_encoder(&set, config());

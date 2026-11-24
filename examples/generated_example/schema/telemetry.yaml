@@ -12,15 +12,15 @@ fields:
     type: f64
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 4 }
+    predictor: { type: linear, window: 4 }
     tolerance: { abs: 0.01, rel: 0.01, mode: all }
   - name: mode
     type: Mode
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
   - name: label
     type: string
     max_len: 16
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
   - name: samples
-    type: "list[u16]"
+    type: [u16]
     max_len: 4

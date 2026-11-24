@@ -63,7 +63,7 @@ def numeric_schema(name, predictor, window, step, refresh, reset, count):
     type: f64
     quantise: {step}
     range: [-10.0, 10.0]
-    predictor: {{kind: {predictor}, window: {window}}}
+    predictor: {{type: {predictor}, window: {window}}}
     tolerance: {{abs: {step * 1.5}}}
 """
         )
@@ -88,19 +88,19 @@ fields:
     type: f64
     quantise: 0.25
     range: [-10.0, 10.0]
-    predictor: {{kind: linear, window: 3}}
+    predictor: {{type: linear, window: 3}}
     tolerance: {{abs: 0.375}}
   - name: mode
     type: Mode
-    predictor: {{kind: hold_last}}
+    predictor: {{type: hold_last}}
   - name: label
     type: string
     max_len: 8
-    predictor: {{kind: hold_last}}
+    predictor: {{type: hold_last}}
   - name: ids
-    type: "list[u16]"
+    type: [u16]
     max_len: 3
-    predictor: {{kind: hold_last}}
+    predictor: {{type: hold_last}}
 """
 
 

@@ -23,17 +23,17 @@ static const char SCHEMA[] =
     "    type: f64\n"
     "    quantise: 0.01\n"
     "    range: [-100.0, 100.0]\n"
-    "    predictor: { kind: linear, window: 4 }\n"
+    "    predictor: { type: linear, window: 4 }\n"
     "    tolerance: { abs: 0.01, rel: 0.01, mode: all }\n"
     "  - name: mode\n"
     "    type: Mode\n"
-    "    predictor: { kind: hold_last }\n"
+    "    predictor: { type: hold_last }\n"
     "  - name: label\n"
     "    type: string\n"
     "    max_len: 16\n"
-    "    predictor: { kind: hold_last }\n"
+    "    predictor: { type: hold_last }\n"
     "  - name: samples\n"
-    "    type: \"list[u16]\"\n"
+    "    type: [u16]\n"
     "    max_len: 4\n";
 
 /* Return 0 on success, 1 on any rejected operation. */

@@ -1,6 +1,6 @@
 {
   "name": "diff_seed_5",
-  "schema_yaml": "name: diff\nsync:\n  refresh: 6\n  reset: 24\nfields:\n  - name: x\n    type: f64\n    quantise: 0.1\n    range: [-10.0, 10.0]\n    predictor: {kind: quadratic, window: 4}\n    tolerance: {abs: 0.15000000000000002}\n  - name: y\n    type: f64\n    quantise: 0.1\n    range: [-10.0, 10.0]\n    predictor: {kind: quadratic, window: 4}\n    tolerance: {abs: 0.15000000000000002}\n",
+  "schema_yaml": "name: diff\nsync:\n  refresh: 6\n  reset: 24\nfields:\n  - name: x\n    type: f64\n    quantise: 0.1\n    range: [-10.0, 10.0]\n    predictor: {type: quadratic, window: 4}\n    tolerance: {abs: 0.15000000000000002}\n  - name: y\n    type: f64\n    quantise: 0.1\n    range: [-10.0, 10.0]\n    predictor: {type: quadratic, window: 4}\n    tolerance: {abs: 0.15000000000000002}\n",
   "encoder": {
     "tick_ns": 1000000,
     "max_resets_per_frame": null

@@ -31,7 +31,7 @@ fields:
   - name: x
     type: f64
     predictor:
-      kind: my_model
+      type: my_model
       window: 4
       params:
         alpha: 1.0

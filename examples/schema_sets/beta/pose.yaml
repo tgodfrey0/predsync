@@ -9,5 +9,5 @@ fields:
     type: f64
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 5 }
+    predictor: { type: linear, window: 5 }
     tolerance: { abs: 0.01, rel: 0.01, mode: all }

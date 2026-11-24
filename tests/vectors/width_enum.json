@@ -1,6 +1,6 @@
 {
   "name": "width_enum",
-  "schema_yaml": "name: wenum\nenums:\n  - name: Status\n    variants: [Idle, Moving, Fault]\nfields:\n  - name: v\n    type: Status\n    predictor: {kind: hold_last}\n",
+  "schema_yaml": "name: wenum\nenums:\n  - name: Status\n    variants: [Idle, Moving, Fault]\nfields:\n  - name: v\n    type: Status\n    predictor: {type: hold_last}\n",
   "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
   "decoder": {"resync_n": 3},
   "steps": [

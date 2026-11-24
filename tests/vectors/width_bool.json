@@ -1,6 +1,6 @@
 {
   "name": "width_bool",
-  "schema_yaml": "name: wbool\nfields:\n  - name: v\n    type: bool\n    predictor: {kind: hold_last}\n",
+  "schema_yaml": "name: wbool\nfields:\n  - name: v\n    type: bool\n    predictor: {type: hold_last}\n",
   "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
   "decoder": {"resync_n": 3},
   "steps": [

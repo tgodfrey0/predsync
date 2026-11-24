@@ -22,9 +22,9 @@ fields:
   - { name: i64, type: i64 }
   - { name: f32, type: f32 }
   - { name: f64, type: f64 }
-  - { name: q, type: u16, quantise: 0.1, range: [0, 10], tolerance: {abs: 0.1}, predictor: {kind: linear, window: 4}, refresh: 10, reset: 20 }
+  - { name: q, type: u16, quantise: 0.1, range: [0, 10], tolerance: {abs: 0.1}, predictor: {type: linear, window: 4}, refresh: 10, reset: 20 }
   - { name: s, type: string, max_len: 32 }
-  - { name: l, type: "list[u8]", max_len: 8 }
+  - { name: l, type: [u8], max_len: 8 }
   - { name: e, type: "E" }
 "#;
     parse_schema(yaml).unwrap().set

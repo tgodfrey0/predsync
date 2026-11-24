@@ -17,7 +17,7 @@ static const char SCHEMA[] =
     "    type: f64\n"
     "    quantise: 0.01\n"
     "    range: [-100.0, 100.0]\n"
-    "    predictor: { kind: linear, window: 4 }\n"
+    "    predictor: { type: linear, window: 4 }\n"
     "    tolerance: { abs: 0.01 }\n";
 
 int send_one_frame(void) {

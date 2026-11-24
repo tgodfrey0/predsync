@@ -20,7 +20,7 @@ fields:
   - name: label
     type: string
     max_len: 16
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
 "#,
     r#"
 name: fuzz_numeric
@@ -32,13 +32,13 @@ fields:
     type: f64
     quantise: 0.25
     range: [-10.0, 10.0]
-    predictor: {kind: linear, window: 3}
+    predictor: {type: linear, window: 3}
     tolerance: {abs: 0.375}
   - name: y
     type: f64
     quantise: 0.25
     range: [-10.0, 10.0]
-    predictor: {kind: linear, window: 3}
+    predictor: {type: linear, window: 3}
     tolerance: {abs: 0.375}
 "#,
     r#"
@@ -49,14 +49,14 @@ enums:
 fields:
   - name: mode
     type: Status
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: flag
     type: bool
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: samples
-    type: "list[u16]"
+    type: [u16]
     max_len: 4
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: raw
     type: u32
 "#,
@@ -211,7 +211,7 @@ fn mutate_yaml(data: &[u8]) -> String {
         "fuzzgen"
     };
     let field_type =
-        ["f64", "u16", "Status", "string", "list[u8]", "NoSuchType"][byte(data, 1, 0) as usize % 6];
+        ["f64", "u16", "Status", "string", "[u8]", "NoSuchType"][byte(data, 1, 0) as usize % 6];
     let predictor =
         ["hold_last", "linear", "quadratic", "cubic", "missing"][byte(data, 2, 0) as usize % 5];
     let window = 1 + byte(data, 3, 3) % 5;
@@ -225,13 +225,13 @@ fn mutate_yaml(data: &[u8]) -> String {
     let mut yaml = format!(
         "name: {name}\nenums:\n  - name: Status\n    variants: [Idle, Moving, Fault]\nfields:\n  - name: v\n    type: {field_type}\n"
     );
-    if matches!(field_type, "string" | "list[u8]") {
+    if matches!(field_type, "string" | "[u8]") {
         yaml.push_str(&format!("    max_len: {max_len}\n"));
     }
     if matches!(field_type, "f64" | "u16") {
         yaml.push_str(&format!("    quantise: {quantise}\n"));
     }
-    yaml.push_str(&format!("    predictor: {{kind: {predictor}"));
+    yaml.push_str(&format!("    predictor: {{type: {predictor}"));
     if matches!(predictor, "linear" | "quadratic" | "cubic") {
         yaml.push_str(&format!(", window: {window}"));
     }

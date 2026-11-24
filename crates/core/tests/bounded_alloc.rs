@@ -57,24 +57,24 @@ enums:
 fields:
   - name: x
     type: f64
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
     tolerance: {abs: 0.1}
     refresh: 4
     reset: 8
   - name: flag
     type: bool
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: mode
     type: E
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: label
     type: string
     max_len: 16
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: samples
-    type: "list[u8]"
+    type: [u8]
     max_len: 4
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: raw
     type: u32
 "#;

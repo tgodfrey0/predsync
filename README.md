@@ -1,5 +1,7 @@
 # predsync
 
+[![Build Status](https://img.shields.io/jenkins/build?jobUrl=https%3A%2F%2Fjenkins.tgodfrey.com%2Fjob%2FPredsync%2F)](https://jenkins.tgodfrey.com/job/Predsync/)
+
 `predsync` is a deterministic, low-bandwidth protocol for replicating predictor
 state across uncontrolled, lossy, one-way links. It is a codec-shaped library:
 the host owns the transport, and predsync owns the bytes and the receiver's
@@ -44,7 +46,7 @@ fields:
     type: f64
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 4 }
+    predictor: { type: linear, window: 4 }
     tolerance: { abs: 0.01 }
 "#;
 
@@ -77,7 +79,7 @@ fields:
     type: f64
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 4 }
+    predictor: { type: linear, window: 4 }
     tolerance: { abs: 0.01 }
 """
 

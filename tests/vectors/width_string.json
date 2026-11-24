@@ -1,6 +1,6 @@
 {
   "name": "width_string",
-  "schema_yaml": "name: wstring\nfields:\n  - name: v\n    type: string\n    max_len: 8\n    predictor: {kind: hold_last}\n",
+  "schema_yaml": "name: wstring\nfields:\n  - name: v\n    type: string\n    max_len: 8\n    predictor: {type: hold_last}\n",
   "encoder": {"tick_ns": 1000000, "max_resets_per_frame": null},
   "decoder": {"resync_n": 3},
   "steps": [

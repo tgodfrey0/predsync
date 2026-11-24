@@ -344,7 +344,7 @@ fn g2_no_prediction_from_untrusted_state() {
 
 #[test]
 fn g2_blind_spot_gap_of_256_is_the_only_exception() {
-    let yaml = "name: blind_spot\nfields:\n  - name: v\n    type: f64\n    quantise: 1.0\n    range: [0.0, 4.0]\n    predictor: {kind: hold_last}\n    tolerance: {abs: 1.0}\n";
+    let yaml = "name: blind_spot\nfields:\n  - name: v\n    type: f64\n    quantise: 1.0\n    range: [0.0, 4.0]\n    predictor: {type: hold_last}\n    tolerance: {abs: 1.0}\n";
     let set = parse_schema(yaml).unwrap().set;
     for seed in 0..SEEDS {
         for (gap, expected) in [

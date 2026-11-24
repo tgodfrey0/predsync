@@ -20,6 +20,15 @@ Specialised tasks cover golden vectors, the Python reference model, C ABI,
 Python bindings, embedded cross-builds, QEMU determinism and fuzzing. The
 [Testing](testing.md) chapter lists them in the order used by CI.
 
+## CI agent requirements
+
+The Jenkins `bootstrap` stage installs pixi into `~/.pixi/bin` if it is not
+already on `PATH`, then makes pixi available to every later stage. It also
+checks the agent prerequisites: `rustup` (the `thumbv7em-none-eabihf` target is
+added automatically), a C++ compiler for libFuzzer, and `qemu-system-arm`. The
+QEMU task falls back to a pinned local download when the emulator is absent.
+The README build badge links to the Jenkins job.
+
 ## Documentation build
 
 `pixi run docs` performs these steps:

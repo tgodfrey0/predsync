@@ -223,8 +223,9 @@ fn parse_field(value: &Yaml, enums: &[EnumDef], index: usize) -> Result<FieldSch
         ],
     )?;
     let name = required_string(mapping, "name")?;
-    let type_name = required_string(mapping, "type")?;
-    let ty = parse_field_type(&type_name, enums, index)?;
+    let type_value =
+        get(mapping, "type").ok_or_else(|| SchemaError::Unsupported("missing type".into()))?;
+    let ty = parse_field_type(type_value, enums, index)?;
     let quantise = match get(mapping, "quantise") {
         None | Some(Yaml::Null) => None,
         Some(value) => Some(number_as_f64(value, "quantise")?),
@@ -280,23 +281,45 @@ fn parse_field(value: &Yaml, enums: &[EnumDef], index: usize) -> Result<FieldSch
     })
 }
 
-fn parse_field_type(name: &str, enums: &[EnumDef], index: usize) -> Result<FieldType, SchemaError> {
-    if let Some(scalar) = builtin_scalar(name) {
-        return Ok(FieldType::Scalar(scalar));
+fn parse_field_type(
+    value: &Yaml,
+    enums: &[EnumDef],
+    index: usize,
+) -> Result<FieldType, SchemaError> {
+    if let Some(name) = value.as_str() {
+        if name.starts_with("list[") {
+            return Err(SchemaError::Unsupported(
+                "list types are written as [u16], not list[u16]".into(),
+            ));
+        }
+        if let Some(scalar) = builtin_scalar(name) {
+            return Ok(FieldType::Scalar(scalar));
+        }
+        if name == "string" {
+            return Ok(FieldType::String);
+        }
+        if enums.iter().any(|enum_def| enum_def.name == name) {
+            return Ok(FieldType::Scalar(ScalarType::Enum(String::from(name))));
+        }
+        return Err(unknown_name_error(name, index));
     }
-    if name == "string" {
-        return Ok(FieldType::String);
+    if let Some(sequence) = value.as_sequence() {
+        if sequence.len() != 1 {
+            return Err(SchemaError::Unsupported(
+                "list type must have exactly one element type".into(),
+            ));
+        }
+        let Some(name) = sequence[0].as_str() else {
+            return Err(SchemaError::ListElementNotScalar(index));
+        };
+        if name.starts_with("list[") {
+            return Err(SchemaError::ListElementNotScalar(index));
+        }
+        return Ok(FieldType::List(parse_scalar_type(name, enums, index)?));
     }
-    if let Some(inner) = name
-        .strip_prefix("list[")
-        .and_then(|rest| rest.strip_suffix(']'))
-    {
-        return Ok(FieldType::List(parse_scalar_type(inner, enums, index)?));
-    }
-    if enums.iter().any(|enum_def| enum_def.name == name) {
-        return Ok(FieldType::Scalar(ScalarType::Enum(String::from(name))));
-    }
-    Err(unknown_name_error(name, index))
+    Err(SchemaError::Unsupported(
+        "type must be a string or a one-element list".into(),
+    ))
 }
 
 fn parse_scalar_type(
@@ -345,8 +368,13 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
     let mapping = value
         .as_mapping()
         .ok_or_else(|| SchemaError::Unsupported("predictor must be a mapping".into()))?;
-    reject_keys(mapping, &["kind", "window", "params", "version"])?;
-    let kind_name = required_string(mapping, "kind")?;
+    if get(mapping, "kind").is_some() {
+        return Err(SchemaError::Unsupported(
+            "predictor kind is spelled type, not kind".into(),
+        ));
+    }
+    reject_keys(mapping, &["type", "window", "params", "version"])?;
+    let kind_name = required_string(mapping, "type")?;
     let kind = match kind_name.as_str() {
         "linear" => PredictorKind::Linear,
         "quadratic" => PredictorKind::Quadratic,

@@ -355,15 +355,23 @@ def enum_for(message, type_name):
     return None
 
 
-def element_type(type_name):
-    match = re.fullmatch(r"list\[([A-Za-z_][A-Za-z0-9_]*)\]", type_name)
-    if not match:
-        raise ValueError(f"not a list type: {type_name}")
-    return match.group(1)
+def element_type(type_spec):
+    if isinstance(type_spec, str) and type_spec.startswith("list["):
+        raise ValueError("list types are written as [u16], not list[u16]")
+    if not isinstance(type_spec, (list, tuple)) or len(type_spec) != 1:
+        raise ValueError(f"not a list type: {type_spec}")
+    element = type_spec[0]
+    if not isinstance(element, str):
+        raise ValueError(f"not a list type: {type_spec}")
+    return element
 
 
 def field_kind(message, spec):
     type_name = spec["type"]
+    if isinstance(type_name, (list, tuple)):
+        return "list"
+    if isinstance(type_name, str) and type_name.startswith("list["):
+        raise ValueError("list types are written as [u16], not list[u16]")
     if type_name == "bool":
         return "bool"
     if type_name in INT_TYPES or type_name in FLOAT_TYPES:
@@ -372,8 +380,6 @@ def field_kind(message, spec):
         return "enum"
     if type_name == "string":
         return "string"
-    if type_name.startswith("list["):
-        return "list"
     raise ValueError(f"unknown type: {type_name}")
 
 
@@ -401,7 +407,11 @@ def ceil_log2(n):
 
 def predictor_kind(spec):
     predictor = spec.get("predictor")
-    return predictor.get("kind") if predictor else None
+    if not predictor:
+        return None
+    if "kind" in predictor:
+        raise ValueError("predictor kind is spelled type, not kind")
+    return predictor.get("type")
 
 
 def predictor_fields(message):
@@ -863,7 +873,7 @@ class Encoder:
             spec = self.fields[field_index]
             predictor = spec["predictor"]
             opaque = field_kind(self.message, spec) != "numeric"
-            self.preds.append(make_predictor(predictor["kind"], predictor.get("window", 1), opaque))
+            self.preds.append(make_predictor(predictor["type"], predictor.get("window", 1), opaque))
             k = field_period(self.message, spec, "refresh")
             kr = field_period(self.message, spec, "reset")
             self.since_refresh.append((i * k) // n if k else 0)
@@ -1015,7 +1025,7 @@ class _MessageState:
             spec = message["fields"][field_index]
             predictor = spec["predictor"]
             opaque = field_kind(message, spec) != "numeric"
-            self.preds.append(make_predictor(predictor["kind"], predictor.get("window", 1), opaque))
+            self.preds.append(make_predictor(predictor["type"], predictor.get("window", 1), opaque))
         self.states = [FieldState.UNKNOWN for _ in self.pred_indices]
         self.expected_seq = 0
         self.last_wire_ticks = None

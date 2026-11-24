@@ -1,3 +1,19 @@
+/**
+ * Run a pixi task from either PATH or the standard user install location.
+ *
+ * Jenkins executes `sh` steps with a non-login shell, so ~/.pixi/bin is not
+ * necessarily on PATH even when pixi is installed there.
+ */
+def pixiRun(String task) {
+    sh """
+        set -eu
+        PIXI="\$(command -v pixi || true)"
+        [ -n "\$PIXI" ] || PIXI="\${HOME}/.pixi/bin/pixi"
+        [ -x "\$PIXI" ] || { echo "pixi not found on PATH or at ~/.pixi/bin/pixi" >&2; exit 127; }
+        "\$PIXI" run ${task}
+    """
+}
+
 pipeline {
     agent any
 
@@ -6,45 +22,85 @@ pipeline {
     }
 
     stages {
+        stage('bootstrap') {
+            steps {
+                sh '''
+                    set -eu
+                    command -v curl >/dev/null 2>&1 || {
+                        echo "missing prerequisite: curl (needed to install pixi)" >&2
+                        exit 1
+                    }
+                    if ! command -v pixi >/dev/null 2>&1; then
+                        curl -fsSL https://pixi.sh/install.sh | bash
+                    fi
+                    PIXI="$(command -v pixi || true)"
+                    [ -n "$PIXI" ] || PIXI="${HOME}/.pixi/bin/pixi"
+                    [ -x "$PIXI" ] || {
+                        echo "pixi not found on PATH or at ~/.pixi/bin/pixi" >&2
+                        exit 1
+                    }
+                    "$PIXI" --version
+
+                    command -v rustup >/dev/null 2>&1 || {
+                        echo "missing prerequisite: rustup" >&2
+                        exit 1
+                    }
+                    rustup target add thumbv7em-none-eabihf
+
+                    if ! command -v c++ >/dev/null 2>&1 &&
+                       ! command -v clang++ >/dev/null 2>&1 &&
+                       ! command -v g++ >/dev/null 2>&1; then
+                        echo "missing prerequisite: a C++ compiler for libFuzzer (c++, clang++ or g++)" >&2
+                        exit 1
+                    fi
+
+                    if command -v qemu-system-arm >/dev/null 2>&1; then
+                        qemu-system-arm --version
+                    else
+                        echo "note: qemu-system-arm absent; qemu-determinism will use its pinned local fallback"
+                    fi
+                '''
+            }
+        }
         stage('fmt') {
             steps {
-                sh 'pixi run fmt'
+                pixiRun 'fmt'
             }
         }
         stage('clippy') {
             steps {
-                sh 'pixi run clippy'
+                pixiRun 'clippy'
             }
         }
         stage('test') {
             steps {
-                sh 'pixi run tests'
+                pixiRun 'tests'
             }
         }
         stage('c-header') {
             steps {
-                sh 'pixi run c-header-check'
+                pixiRun 'c-header-check'
             }
         }
         stage('c-abi') {
             steps {
-                sh 'pixi run c-abi'
+                pixiRun 'c-abi'
             }
         }
         stage('embedded-build') {
             steps {
-                sh 'pixi run embedded-build'
+                pixiRun 'embedded-build'
             }
         }
         // Preferred: qemu-system-arm on the agent image PATH; the task has a pinned local fallback.
         stage('qemu-determinism') {
             steps {
-                sh 'pixi run qemu-determinism'
+                pixiRun 'qemu-determinism'
             }
         }
         stage('fuzz') {
             steps {
-                sh 'pixi run fuzz'
+                pixiRun 'fuzz'
             }
         }
         stage('fuzz-acceptance') {
@@ -52,17 +108,17 @@ pipeline {
                 triggeredBy 'TimerTrigger'
             }
             steps {
-                sh 'pixi run fuzz-acceptance'
+                pixiRun 'fuzz-acceptance'
             }
         }
         stage('reference-tests') {
             steps {
-                sh 'pixi run reference-tests'
+                pixiRun 'reference-tests'
             }
         }
         stage('reference-model') {
             steps {
-                sh 'pixi run reference-model'
+                pixiRun 'reference-model'
             }
         }
         stage('differential-full') {
@@ -70,17 +126,17 @@ pipeline {
                 triggeredBy 'TimerTrigger'
             }
             steps {
-                sh 'pixi run differential-full'
+                pixiRun 'differential-full'
             }
         }
         stage('examples') {
             steps {
-                sh 'pixi run examples'
+                pixiRun 'examples'
             }
         }
         stage('docs') {
             steps {
-                sh 'pixi run docs'
+                pixiRun 'docs'
             }
         }
         stage('publish-dry-run') {
@@ -88,17 +144,17 @@ pipeline {
                 triggeredBy 'TimerTrigger'
             }
             steps {
-                sh 'pixi run publish-dry-run'
+                pixiRun 'publish-dry-run'
             }
         }
         stage('wheels') {
             steps {
-                sh 'pixi run python-wheel'
+                pixiRun 'python-wheel'
             }
         }
         stage('python-bindings') {
             steps {
-                sh 'pixi run python-tests'
+                pixiRun 'python-tests'
             }
         }
     }

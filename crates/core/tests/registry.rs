@@ -13,7 +13,7 @@ fields:
   - name: x
     type: f64
     predictor:
-      kind: my_model
+      type: my_model
       window: 4
     tolerance: { abs: 0.1 }
     refresh: 4

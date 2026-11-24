@@ -25,7 +25,7 @@ fields:
     type: f64
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 4 }
+    predictor: { type: linear, window: 4 }
     tolerance: { abs: 0.01 }
 "#;
 

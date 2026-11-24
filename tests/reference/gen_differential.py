@@ -21,13 +21,13 @@ fields:
     type: f64
     quantise: {step}
     range: [-10.0, 10.0]
-    predictor: {{kind: {predictor}, window: {window}}}
+    predictor: {{type: {predictor}, window: {window}}}
     tolerance: {{abs: {tolerance}}}
   - name: y
     type: f64
     quantise: {step}
     range: [-10.0, 10.0]
-    predictor: {{kind: {predictor}, window: {window}}}
+    predictor: {{type: {predictor}, window: {window}}}
     tolerance: {{abs: {tolerance}}}
 """
 

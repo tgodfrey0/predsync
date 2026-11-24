@@ -51,7 +51,7 @@ fields:
     type: string
     max_len: 4
   - name: items
-    type: \"list[i8]\"
+    type: [i8]
     max_len: 3
 ";
     let set = parse_schema(yaml).unwrap().set;

@@ -7,6 +7,16 @@ Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Schema YAML now writes list types as `type: [u16]` and predictor kinds as
+  `predictor: { type: linear }`. The old `list[u16]` and `kind:` spellings are
+  rejected with migration errors. The wire format and schema fingerprints are
+  unchanged; only schema source text changes, so golden vectors and generated
+  traces have new `schema_yaml` text and a new full-trace manifest hash.
+- Jenkins bootstraps pixi and checks agent prerequisites before the test stages,
+  and the README shows the Jenkins build badge.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

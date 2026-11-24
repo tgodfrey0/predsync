@@ -69,7 +69,7 @@ The M13 plan names deliverables but leaves several API/format choices open. User
 
 ### M13a: Custom predictor declaration and schema fingerprint
 
-Decision: extend `PredictorKind` with `Custom(String)`. Custom predictor YAML uses `predictor: { kind: <name>, window: ..., params: ..., version: ... }`. `params` is an ordered map of names to numbers; insertion order is preserved (do not key-sort). Custom predictors require `window`. The name must be a valid identifier. The compiler/builder rejects any custom name not registered on `Builder` (`unknown_predictor_name_fails_build`). Fold custom `name`, `window`, `params`, and optional integer `version` into the schema hash/fingerprint so the two ends cannot silently disagree about which model they run; the hash cannot see model code, and `version` lets users bump it when the model changes.
+Decision: extend `PredictorKind` with `Custom(String)`. Custom predictor YAML uses `predictor: { type: <name>, window: ..., params: ..., version: ... }`. `params` is an ordered map of names to numbers; insertion order is preserved (do not key-sort). Custom predictors require `window`. The name must be a valid identifier. The compiler/builder rejects any custom name not registered on `Builder` (`unknown_predictor_name_fails_build`). Fold custom `name`, `window`, `params`, and optional integer `version` into the schema hash/fingerprint so the two ends cannot silently disagree about which model they run; the hash cannot see model code, and `version` lets users bump it when the model changes.
 
 ### M13a: Predictor trait and conformance helper
 
@@ -137,3 +137,25 @@ the deterministic in-memory test and the thumb cross-build. ROS 2 uses
 `std_msgs/msg/UInt8MultiArray`, best-effort QoS, volatile durability and depth 5;
 its codec helper is tested without `rclpy`, while the nodes themselves require a
 sourced ROS 2 installation. No new Rust transport dependencies were added.
+
+## Post-M15: schema YAML spelling (resolved)
+
+Decision: list types are written as a one-element YAML sequence (`type: [u16]`)
+and the predictor discriminator is `type` (`predictor: { type: linear, window: 4 }`).
+The old quoted `type: "list[u16]"` and `predictor: { kind: ... }` spellings are
+rejected outright, with errors naming the replacement. Both spellings are not
+kept: before 0.2 there are no external schemas to preserve, and one spelling
+keeps the golden vectors and docs unambiguous. The Rust parser, the Python
+reference model, all checked-in schemas and vectors, the fuzz template, the C
+and Python tests, the public docs and the private vault were migrated together.
+Fingerprints are computed from parsed schemas, so frame bytes and state hashes
+are unchanged; only the `schema_yaml` text in the vectors and generated traces
+differs. The full-trace manifest hash was regenerated after confirming that
+`schema_yaml` is the only changed key across 200 sampled traces.
+
+Decision: the Jenkins agent bootstraps pixi from the official installer when it
+is missing and resolves it from `~/.pixi/bin` in every stage. The bootstrap also
+installs the `thumbv7em-none-eabihf` target and checks for a C++ compiler and
+QEMU. The README badge is a shields.io Jenkins badge pointing at
+`https://jenkins.tgodfrey.com/job/Predsync/`; the server's own badge endpoints
+return 404, so shields.io is the working source.

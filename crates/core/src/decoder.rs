@@ -1384,7 +1384,7 @@ mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ])
     }
@@ -1395,11 +1395,11 @@ mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: y",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
         ])
     }
@@ -1585,7 +1585,7 @@ mod tests {
             "fields:",
             "  - name: state",
             "    type: Status",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut decoder = decoder(&set);
         let before = hashes(&decoder, 0);
@@ -1835,7 +1835,7 @@ mod tests {
             "  - name: x",
             "    type: f64",
             "    quantise: 0.25",
-            "    predictor: {kind: linear, window: 3}",
+            "    predictor: {type: linear, window: 3}",
             "    tolerance: {abs: 0.5}",
         ]);
         let mut decoder = decoder(&set);
@@ -2045,7 +2045,7 @@ mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: raw",
             "    type: u16",
@@ -2074,7 +2074,7 @@ mod tests {
             "  - name: x",
             "    type: f64",
             "    quantise: 0.25",
-            "    predictor: {kind: linear, window: 3}",
+            "    predictor: {type: linear, window: 3}",
             "    tolerance: {abs: 0.25}",
         ]);
         let inputs = [
@@ -2344,7 +2344,7 @@ mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: label",
             "    type: string",
@@ -2376,7 +2376,7 @@ mod tests {
             "fields:",
             "  - name: x",
             "    type: f64",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "    tolerance: {abs: 0.1}",
             "  - name: state",
             "    type: Status",
@@ -2403,7 +2403,7 @@ mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut decoder = decoder(&set);
         decoder
@@ -2430,7 +2430,7 @@ mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut decoder = decoder(&set);
         decoder
@@ -2468,7 +2468,7 @@ mod tests {
             "  - name: label",
             "    type: string",
             "    max_len: 8",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
         ]);
         let mut decoder = decoder(&set);
         decoder
@@ -2508,9 +2508,9 @@ mod tests {
             "name: list_roundtrip",
             "fields:",
             "  - name: ids",
-            "    type: list[u16]",
+            "    type: [u16]",
             "    max_len: 4",
-            "    predictor: {kind: hold_last}",
+            "    predictor: {type: hold_last}",
             "  - name: label",
             "    type: string",
             "    max_len: 8",

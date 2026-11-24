@@ -21,20 +21,20 @@ fields:                 # ordered sequence; wire order follows declaration order
     type: f32
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 5 }
+    predictor: { type: linear, window: 5 }
     tolerance: { abs: 0.01, rel: 0.01, mode: all }
   - name: flags
     type: u8            # no predictor: always included in the payload
   - name: mode
     type: Status
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
   - name: waypoint_ids
-    type: "list[u16]"   # max_len is mandatory for strings and lists
+    type: [u16]  # one-element sequence; max_len is mandatory for strings and lists
     max_len: 32
   - name: label
     type: string
     max_len: 64
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
 ```
 
 ## Identifiers and message IDs
@@ -56,13 +56,21 @@ IDs across receiver sets.
 | `f32`, `f64` | raw IEEE bits unless quantised |
 | A message enum | `max(1, ceil_log2(n_variants))` bits holding the variant index |
 | `string` | 16-bit byte length, then UTF-8 bytes |
-| `list[T]` | 16-bit element count, then bit-packed elements of scalar or enum type `T` |
+| `[T]` | 16-bit element count, then bit-packed elements of scalar or enum type `T` |
+
+A list type is written as a one-element YAML sequence, for example `type: [u16]`.
+The older quoted `type: "list[u16]"` spelling is rejected with a migration
+error; it does not change the wire format.
 
 Nested lists, lists of strings and maps are not supported in v1. Every string
 or list field must declare `max_len` in `1..=65535`; the decoder validates wire
 lengths against it before allocating or copying.
 
 ## Predictors and tolerance
+
+The predictor discriminator is `type`, as in
+`predictor: { type: linear, window: 5 }`. The older `kind:` key is rejected with
+a migration error.
 
 Numeric fields may use `linear`, `quadratic`, `cubic` or `hold_last`, and must
 declare a tolerance. `window` is required for polynomial predictors and must be

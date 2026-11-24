@@ -21,7 +21,7 @@ fields:
     type: f32
     quantise: 0.01
     range: [-100.0, 100.0]
-    predictor: { kind: linear, window: 5 }
+    predictor: { type: linear, window: 5 }
     tolerance: { abs: 0.01, rel: 0.01, mode: all }
     refresh: 10
     reset: 50
@@ -29,14 +29,14 @@ fields:
     type: u8
   - name: mode
     type: Status
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
   - name: waypoint_ids
-    type: "list[u16]"
+    type: [u16]
     max_len: 32
   - name: label
     type: string
     max_len: 64
-    predictor: { kind: hold_last }
+    predictor: { type: hold_last }
 "#;
 
 fn field_yaml(lines: &[&str]) -> String {
@@ -155,7 +155,7 @@ fn parse_custom_predictor_kind() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: kalman, window: 4 }",
+        "predictor: { type: kalman, window: 4 }",
         "tolerance: { abs: 0.1 }",
     ]]);
     let field = field(&yaml);
@@ -169,7 +169,7 @@ fn parse_custom_predictor_kind() {
 
 #[test]
 fn error_missing_predictor_param() {
-    let yaml = schema(&[&["name: p", "type: f32", "predictor: { kind: linear }"]]);
+    let yaml = schema(&[&["name: p", "type: f32", "predictor: { type: linear }"]]);
     assert_error_kind(&yaml, SchemaError::MissingPredictorParam(String::new()));
 }
 
@@ -178,7 +178,7 @@ fn error_window_too_small() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 1 }",
+        "predictor: { type: linear, window: 1 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::WindowTooSmall(0));
 }
@@ -188,7 +188,7 @@ fn error_window_too_large() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 65 }",
+        "predictor: { type: linear, window: 65 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::WindowTooLarge(0));
 }
@@ -198,7 +198,7 @@ fn error_predictor_without_tolerance() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::PredictorWithoutTolerance(0));
 }
@@ -214,7 +214,7 @@ fn error_no_tolerance_bound() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
         "tolerance: {}",
     ]]);
     assert_error_kind(&yaml, SchemaError::NoToleranceBound(0));
@@ -226,7 +226,7 @@ fn error_tolerance_below_quantise_step() {
         "name: p",
         "type: f32",
         "quantise: 0.01",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
         "tolerance: { abs: 0.001 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::ToleranceBelowQuantiseStep(0));
@@ -263,7 +263,7 @@ fn error_reset_not_multiple_of_refresh() {
         field_yaml(&[
             "name: p",
             "type: f32",
-            "predictor: { kind: linear, window: 2 }",
+            "predictor: { type: linear, window: 2 }",
             "tolerance: { abs: 0.1 }",
         ])
     );
@@ -277,7 +277,7 @@ fn error_refresh_below_window() {
         field_yaml(&[
             "name: p",
             "type: f32",
-            "predictor: { kind: linear, window: 5 }",
+            "predictor: { type: linear, window: 5 }",
             "tolerance: { abs: 0.1 }",
         ])
     );
@@ -365,8 +365,48 @@ fn error_zero_max_len() {
 
 #[test]
 fn error_list_element_not_scalar() {
-    let yaml = schema(&[&["name: labels", "type: list[string]", "max_len: 4"]]);
+    let yaml = schema(&[&["name: labels", "type: [string]", "max_len: 4"]]);
     assert_error_kind(&yaml, SchemaError::ListElementNotScalar(0));
+}
+
+#[test]
+fn parse_list_type_as_one_element_sequence() {
+    let yaml = schema(&[&["name: ids", "type: [u16]", "max_len: 4"]]);
+    assert_eq!(field(&yaml).ty, FieldType::List(ScalarType::U16));
+}
+
+#[test]
+fn error_legacy_list_type_spelling() {
+    let yaml = schema(&[&["name: ids", "type: \"list[u16]\"", "max_len: 4"]]);
+    let error = parse_schema(&yaml).unwrap_err().to_string();
+    assert!(error.contains("list types are written as [u16]"), "{error}");
+}
+
+#[test]
+fn error_malformed_list_type() {
+    for type_line in ["type: []", "type: [u16, u8]", "type: [[u16]]"] {
+        let yaml = schema(&[&["name: ids", type_line, "max_len: 4"]]);
+        let error = parse_schema(&yaml).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                SchemaError::ListElementNotScalar(0) | SchemaError::Unsupported(_)
+            ),
+            "{type_line}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn error_legacy_predictor_kind_key() {
+    let yaml = schema(&[&[
+        "name: p",
+        "type: f64",
+        "predictor: { kind: linear, window: 2 }",
+        "tolerance: { abs: 0.1 }",
+    ]]);
+    let error = parse_schema(&yaml).unwrap_err().to_string();
+    assert!(error.contains("predictor kind is spelled type"), "{error}");
 }
 
 #[test]
@@ -375,7 +415,7 @@ fn error_predictor_not_allowed_for_type() {
         "name: label",
         "type: string",
         "max_len: 8",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::PredictorNotAllowedForType(0));
 }
@@ -386,7 +426,7 @@ fn error_tolerance_not_allowed_for_type() {
         "name: label",
         "type: string",
         "max_len: 8",
-        "predictor: { kind: hold_last }",
+        "predictor: { type: hold_last }",
         "tolerance: { abs: 0.1 }",
     ]]);
     assert_error_kind(&yaml, SchemaError::ToleranceNotAllowedForType(0));
@@ -405,7 +445,7 @@ fn warning_no_recovery_configured() {
     let parsed = parsed(&schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
         "tolerance: { abs: 0.1 }",
     ]]));
     assert_eq!(parsed.warnings.len(), 1);
@@ -457,7 +497,7 @@ fn auto_tolerance_is_unsupported_error() {
     let yaml = schema(&[&[
         "name: p",
         "type: f32",
-        "predictor: { kind: linear, window: 2 }",
+        "predictor: { type: linear, window: 2 }",
         "tolerance: { auto: true }",
     ]]);
     match parse_schema(&yaml).unwrap_err() {
@@ -478,7 +518,7 @@ fn parse_enum_variants_in_order() {
 
 #[test]
 fn parse_list_of_enum() {
-    let yaml = "name: test\nenums:\n  - name: Mode\n    variants: [A, B]\nfields:\n  - name: modes\n    type: list[Mode]\n    max_len: 4\n";
+    let yaml = "name: test\nenums:\n  - name: Mode\n    variants: [A, B]\nfields:\n  - name: modes\n    type: [Mode]\n    max_len: 4\n";
     let field = field(yaml);
     assert_eq!(
         field.ty,

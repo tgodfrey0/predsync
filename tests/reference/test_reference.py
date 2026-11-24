@@ -109,7 +109,7 @@ class ReferenceTests(unittest.TestCase):
             "fields:\n"
             "  - name: x\n"
             "    type: f64\n"
-            "    predictor: {kind: hold_last}\n"
+            "    predictor: {type: hold_last}\n"
             "    tolerance: {abs: 0.1}\n"
         )
         encoder = ref.Encoder(ref.SchemaSet.from_source(source), 0, ref.EncoderConfig())

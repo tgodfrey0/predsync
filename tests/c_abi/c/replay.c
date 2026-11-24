@@ -191,7 +191,7 @@ static int check_registry(void)
         "fields:\n"
         "  - name: x\n"
         "    type: f64\n"
-        "    predictor: { kind: my_model, window: 4 }\n"
+        "    predictor: { type: my_model, window: 4 }\n"
         "    tolerance: { abs: 0.1 }\n"
         "    refresh: 4\n"
         "    reset: 8\n";

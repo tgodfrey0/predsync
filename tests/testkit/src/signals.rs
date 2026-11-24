@@ -17,43 +17,43 @@ fields:
     type: f64
     quantise: 0.25
     range: [-20.0, 20.0]
-    predictor: {kind: linear, window: 3}
+    predictor: {type: linear, window: 3}
     tolerance: {abs: 0.5}
   - name: smooth
     type: f64
     quantise: 0.25
     range: [-20.0, 20.0]
-    predictor: {kind: quadratic, window: 4}
+    predictor: {type: quadratic, window: 4}
     tolerance: {abs: 0.5}
   - name: noisy
     type: f64
     quantise: 0.25
     range: [-20.0, 20.0]
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
     tolerance: {abs: 0.5}
   - name: constant
     type: f64
     quantise: 0.25
     range: [-20.0, 20.0]
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
     tolerance: {abs: 0.5}
   - name: zero
     type: f64
     quantise: 0.25
     range: [-20.0, 20.0]
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
     tolerance: {abs: 0.5}
   - name: mode
     type: Mode
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: label
     type: string
     max_len: 8
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
   - name: samples
-    type: \"list[u16]\"
+    type: [u16]
     max_len: 4
-    predictor: {kind: hold_last}
+    predictor: {type: hold_last}
 ";
 
 pub fn guarantee_schema() -> &'static str {
