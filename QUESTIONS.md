@@ -181,3 +181,22 @@ examples load the checked-in `examples/generated_example/schema/telemetry.yaml`
 from a file path and all use the same four-field `Telemetry` message. Generated
 `Telemetry.schema_yaml` remains available from `predsync.generated` for callers
 that want the embedded text.
+
+## Post-M15: Jenkins QEMU fallback (resolved)
+
+Decision: keep the QEMU determinism stage mandatory. When `qemu-system-arm` is
+absent, the fallback vendors the full pinned Ubuntu 22.04 shared-library closure
+for the pinned QEMU deb, not just the first missing library. The loader stops at
+the first unresolved soname, so a partial bundle would fail again on the next
+Jenkins run. The bundle covers QEMU's direct and transitive uncommon libraries
+(libfdt, libaio, libfuse3, libibverbs, libpmem, librdmacm, libslirp, liburing,
+libnl, libdaxctl, libndctl and libkmod) alongside the existing libjpeg and
+libsasl2 debs. Common Ubuntu libraries are supplied by the agent image.
+
+Decision: the bundle `.complete` marker records the exact pinned package list.
+A reused Jenkins workspace therefore re-extracts the bundle when that list
+changes instead of silently using stale files. `LD_LIBRARY_PATH` includes both
+`/lib/x86_64-linux-gnu` and `/usr/lib/x86_64-linux-gnu` from the cache because
+jammy debs install shared libraries under both prefixes. An `ldd` preflight
+reports all unresolved sonames before launching QEMU. Common libraries are not
+vendored; if a future agent lacks one, add its pinned deb to the bundle.

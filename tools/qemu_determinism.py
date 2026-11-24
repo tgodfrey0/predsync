@@ -24,11 +24,19 @@ ELF = (
 )
 QEMU_CACHE = ROOT / ".pixi" / "qemu-ubuntu-22.04-x86_64"
 KEYS = ("FRAMES", "ENCODER_STATE", "DECODER_STATE")
+# Pinned Ubuntu 22.04 debs covering qemu-system-arm's full shared-library
+# closure. The loader stops at the first missing library, so vendoring only one
+# or two would fail again on the next missing soname.
 BUNDLED_PACKAGES = (
     (
         "qemu-system-arm_6.2+dfsg-2ubuntu6.32_amd64.deb",
         "http://archive.ubuntu.com/ubuntu/pool/main/q/qemu/"
         "qemu-system-arm_6.2+dfsg-2ubuntu6.32_amd64.deb",
+    ),
+    (
+        "libfdt1_1.6.1-1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/d/device-tree-compiler/"
+        "libfdt1_1.6.1-1_amd64.deb",
     ),
     (
         "libjpeg-turbo8_2.1.5-2ubuntu2_amd64.deb",
@@ -39,6 +47,66 @@ BUNDLED_PACKAGES = (
         "libsasl2-2_2.1.27+dfsg-2ubuntu0.1_amd64.deb",
         "http://archive.ubuntu.com/ubuntu/pool/main/c/cyrus-sasl2/"
         "libsasl2-2_2.1.27%2Bdfsg-2ubuntu0.1_amd64.deb",
+    ),
+    (
+        "libaio1_0.3.112-13build1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/liba/libaio/"
+        "libaio1_0.3.112-13build1_amd64.deb",
+    ),
+    (
+        "libfuse3-3_3.10.5-1build1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/f/fuse3/"
+        "libfuse3-3_3.10.5-1build1_amd64.deb",
+    ),
+    (
+        "libibverbs1_39.0-1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/r/rdma-core/"
+        "libibverbs1_39.0-1_amd64.deb",
+    ),
+    (
+        "libpmem1_1.11.1-3build1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/p/pmdk/"
+        "libpmem1_1.11.1-3build1_amd64.deb",
+    ),
+    (
+        "librdmacm1_39.0-1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/r/rdma-core/"
+        "librdmacm1_39.0-1_amd64.deb",
+    ),
+    (
+        "libslirp0_4.6.1-1ubuntu0.2_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/libs/libslirp/"
+        "libslirp0_4.6.1-1ubuntu0.2_amd64.deb",
+    ),
+    (
+        "liburing2_2.1-2build1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/libu/liburing/"
+        "liburing2_2.1-2build1_amd64.deb",
+    ),
+    (
+        "libnl-3-200_3.5.0-0.1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/libn/libnl3/"
+        "libnl-3-200_3.5.0-0.1_amd64.deb",
+    ),
+    (
+        "libnl-route-3-200_3.5.0-0.1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/libn/libnl3/"
+        "libnl-route-3-200_3.5.0-0.1_amd64.deb",
+    ),
+    (
+        "libdaxctl1_72.1-1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/n/ndctl/"
+        "libdaxctl1_72.1-1_amd64.deb",
+    ),
+    (
+        "libndctl6_72.1-1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/n/ndctl/"
+        "libndctl6_72.1-1_amd64.deb",
+    ),
+    (
+        "libkmod2_29-1ubuntu1.1_amd64.deb",
+        "http://archive.ubuntu.com/ubuntu/pool/main/k/kmod/"
+        "libkmod2_29-1ubuntu1.1_amd64.deb",
     ),
 )
 
@@ -117,9 +185,15 @@ def bundled_qemu(env: dict[str, str]) -> tuple[str, dict[str, str]]:
     cache = QEMU_CACHE
     qemu = cache / "usr" / "bin" / "qemu-system-arm"
     marker = cache / ".complete"
-    if marker.exists() and qemu.exists():
-        pass
-    else:
+    # The marker records the exact package list. An older bundle in a reused
+    # CI workspace must be refreshed when the pinned dependency set changes.
+    manifest = "format=1\n" + "".join(f"{name}\n" for name, _ in BUNDLED_PACKAGES)
+    complete = (
+        marker.is_file()
+        and qemu.is_file()
+        and marker.read_text(encoding="utf-8") == manifest
+    )
+    if not complete:
         cache.mkdir(parents=True, exist_ok=True)
         downloads = cache / "downloads"
         for name, url in BUNDLED_PACKAGES:
@@ -127,13 +201,35 @@ def bundled_qemu(env: dict[str, str]) -> tuple[str, dict[str, str]]:
         with tempfile.TemporaryDirectory(dir=cache) as scratch:
             for name, _ in BUNDLED_PACKAGES:
                 extract_deb(downloads / name, cache, Path(scratch))
-        marker.write_text("qemu 6.2.0 Ubuntu 22.04 bundle\n", encoding="utf-8")
+        marker.write_text(manifest, encoding="utf-8")
 
-    libdir = cache / "usr" / "lib" / "x86_64-linux-gnu"
+    # Some jammy debs install under /lib and others under /usr/lib.
+    libdirs = [
+        cache / "usr" / "lib" / "x86_64-linux-gnu",
+        cache / "lib" / "x86_64-linux-gnu",
+    ]
+    paths = [str(path) for path in libdirs if path.is_dir()]
     previous = env.get("LD_LIBRARY_PATH")
-    env["LD_LIBRARY_PATH"] = (
-        f"{libdir}{os.pathsep}{previous}" if previous else str(libdir)
-    )
+    if previous:
+        paths.append(previous)
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(paths)
+
+    ldd = shutil.which("ldd")
+    if ldd is not None:
+        result = subprocess.run(
+            [ldd, str(qemu)], env=env, capture_output=True, text=True
+        )
+        unresolved = sorted(
+            {
+                line.split("=>", 1)[0].strip()
+                for line in result.stdout.splitlines()
+                if "not found" in line
+            }
+        )
+        if unresolved:
+            raise SystemExit(
+                "qemu bundle is missing shared libraries: " + ", ".join(unresolved)
+            )
     return str(qemu), env
 
 

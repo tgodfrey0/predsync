@@ -199,3 +199,12 @@
   `pixi run publish-dry-run`, `pixi run schema-check` and `pixi run schema-build`
   all pass with Rust 1.100.0. QEMU determinism digests and the generated C
   header are unchanged.
+- Jenkins QEMU fallback: the first Jenkins run with the pinned toolchain passed
+  every stage through `embedded-build` and then failed because the pinned QEMU
+  binary could not load `libfdt.so.1`. `tools/qemu_determinism.py` now vendors the
+  full pinned shared-library closure for QEMU (including the transitive libnl,
+  libdaxctl, libndctl and libkmod deps), records the package list in the bundle
+  marker so reused workspaces refresh stale caches, adds both `/lib` and
+  `/usr/lib` cache directories to `LD_LIBRARY_PATH`, and runs an `ldd` preflight
+  before launching QEMU. No public docs changed; common Ubuntu libraries remain
+  supplied by the agent image.
