@@ -1,0 +1,78 @@
+# Development and release
+
+The development environment is defined by `pixi.toml` and `pixi.lock`. All
+commands below run from the repository root through `pixi run`.
+
+## Everyday tasks
+
+| Task | Purpose |
+|---|---|
+| `fmt` / `fmt-fix` | Check or apply rustfmt to the workspace and fuzz crate. |
+| `clippy` | Lint every workspace target with `-D warnings`. |
+| `test` / `tests` | Run the full Rust workspace test suite. |
+| `build` | Build all workspace crates. |
+| `docs` | Build the book, API references and site, run doctests and check local links. |
+| `examples` | Build and run all deterministic example self-tests. |
+| `check` | Every local check that is green at this milestone, including docs and examples. |
+| `ci` | `check` plus the 60-second fuzz stage. |
+
+Specialised tasks cover golden vectors, the Python reference model, C ABI,
+Python bindings, embedded cross-builds, QEMU determinism and fuzzing. The
+[Testing](testing.md) chapter lists them in the order used by CI.
+
+## Documentation build
+
+`pixi run docs` performs these steps:
+
+1. `docs-doctests` compiles and runs public Rust examples.
+2. `docs-book` builds the mdBook into `docs/book/book/`.
+3. `docs-rust` runs rustdoc with warnings denied into `target/doc/`.
+4. `docs-python` uses pdoc on the installed extension into
+   `docs/site/api/python/`.
+5. `docs-c` runs Doxygen over the generated C header into
+   `docs/site/api/c/html/`.
+6. `docs-site` copies the book and rustdoc output into `docs/site/` and writes
+   the landing page.
+7. `docs-links` runs `lychee --offline --include-fragments` over the sources and
+   generated site.
+
+All generated documentation is gitignored. Link checking is local: a docs build
+never requires network access. External URL checks are deferred until canonical
+project URLs exist and can be added as a nightly-only stage.
+
+## Release metadata
+
+The root `README.md`, `LICENSE` and `CHANGELOG.md` are the public release
+front door. Cargo and Python packaging metadata declare MIT licensing and a
+short description. There is no canonical repository URL yet, so metadata does
+not invent one.
+
+`CITATION.cff` is intentionally not part of this release; that omission is
+recorded in `QUESTIONS.md`.
+
+## Publishing dry runs
+
+```sh
+pixi run publish-dry-run
+```
+
+The dry-run tool:
+
+- lists and packages each publishable Cargo crate with `cargo package`;
+- builds the Python wheel into a temporary directory with maturin;
+- checks that the wheel and crate archives contain the licence and README;
+- never uploads anything and never writes outside `target/` or the temporary
+  directory.
+
+The Jenkins `publish-dry-run` stage runs on the nightly timer, alongside the
+long fuzz acceptance and full differential stages. Actual publishing is a
+separate manual step.
+
+## Before tagging a release
+
+1. Run `pixi run ci` and confirm the 60-second fuzz stage is clean.
+2. Run the nightly stages if the change affects the wire format or predictors.
+3. Run `pixi run docs` and inspect `docs/site/index.html`.
+4. Confirm `CHANGELOG.md` names every user-visible change.
+5. Confirm generated files are current: `pixi run c-header-check`.
+6. Commit the release; do not push until the release is explicitly approved.

@@ -220,9 +220,9 @@ typedef struct PredsyncSet PredsyncSet;
 /**
  * C callback signature for a runtime custom predictor model.
  *
- * All function pointers may be null except `predict` and `state_hash` are optional? no:
- * `reset`, `update`, `predict`, `state_hash` must be non-null. `ctx` is passed through.
- * The callback is outside predsync cross-platform bit-exactness guarantees.
+ * `reset`, `update`, `predict` and `state_hash` must all be non-null. `ctx` is
+ * passed through unchanged on every call. The callback is outside predsync's
+ * cross-platform bit-exactness guarantees.
  */
 typedef void (*PredsyncModelReset)(void *ctx);
 
@@ -481,12 +481,14 @@ PredsyncStatus predsync_decoded_free(struct PredsyncDecoded *decoded);
 
 #include "predsync.h"
 
+/** Generated enum for schema enum `Mode`. */
 typedef enum DemoTelemetryMode {
     DEMO_TELEMETRY_MODE_IDLE = 0,
     DEMO_TELEMETRY_MODE_ACTIVE = 1,
     DEMO_TELEMETRY_MODE_FAULT = 2,
 } DemoTelemetryMode;
 
+/** Fixed-capacity message struct for schema message `telemetry`. */
 typedef struct DemoTelemetry {
     double field_x;
     DemoTelemetryMode field_mode;
@@ -496,7 +498,15 @@ typedef struct DemoTelemetry {
     size_t field_samples_len;
 } DemoTelemetry;
 
+/**
+ * Convert a typed message into engine values.
+ * `out` holds at most `cap` values; `scratch` holds at most `scratch_cap` words.
+ */
 PredsyncStatus demo_telemetry_pack(const DemoTelemetry *msg, PredsyncValue *out, size_t cap, size_t *out_len, uint64_t *scratch, size_t scratch_cap);
+/**
+ * Fill a typed message from engine values.
+ * `values` holds `len` entries; `out` is caller-owned.
+ */
 PredsyncStatus demo_telemetry_unpack(const PredsyncValue *values, size_t len, DemoTelemetry *out);
 
 #endif

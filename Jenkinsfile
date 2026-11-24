@@ -73,9 +73,22 @@ pipeline {
                 sh 'pixi run differential-full'
             }
         }
+        stage('examples') {
+            steps {
+                sh 'pixi run examples'
+            }
+        }
         stage('docs') {
             steps {
-                echo 'Placeholder: mdBook and API docs (M15)'
+                sh 'pixi run docs'
+            }
+        }
+        stage('publish-dry-run') {
+            when {
+                triggeredBy 'TimerTrigger'
+            }
+            steps {
+                sh 'pixi run publish-dry-run'
             }
         }
         stage('wheels') {

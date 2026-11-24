@@ -9,6 +9,8 @@ members = [
     "tests/c_abi",
     "tests/qemu/scenario",
     "examples/generated_example",
+    "examples/udp",
+    "examples/serial_cobs",
 ]
 exclude = ["tests/qemu/firmware", "tests/fuzz"]
 resolver = "2"
@@ -16,4 +18,8 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "MIT"
+description = "Deterministic low-bandwidth predictor-state synchronisation"
+readme = "README.md"
+keywords = ["encoding", "embedded", "no-std", "science"]
+categories = ["encoding", "embedded", "no-std", "science"]

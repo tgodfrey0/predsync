@@ -3,8 +3,12 @@ name = "predsync-compiler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
-predsync-core = { path = "../core" }
-predsync-schema = { path = "../schema" }
+predsync-core = { version = "0.1.0", path = "../core" }
+predsync-schema = { version = "0.1.0", path = "../schema" }
 serde_yaml = "0.9"

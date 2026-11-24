@@ -621,10 +621,12 @@ fn main() {
     fs::write(out_dir.join("vectors.c"), source).unwrap();
 
     let c_source = manifest.join("c/replay.c");
+    let quickstart_source = manifest.join("../../examples/c/quickstart.c");
     let include_dir = manifest.join("../../crates/ffi/include");
     let archive = out_dir.join("libc_abi.a");
     let objects = [
         (c_source.clone(), "replay.o"),
+        (quickstart_source.clone(), "quickstart.o"),
         (out_dir.join("vectors.c"), "vectors.o"),
     ]
     .map(|(source, name)| {
@@ -661,6 +663,7 @@ fn main() {
     }
     for path in [
         c_source,
+        quickstart_source,
         manifest.join("../../crates/ffi/include/predsync.h"),
     ] {
         println!("cargo:rerun-if-changed={}", path.display());

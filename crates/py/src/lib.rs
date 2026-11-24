@@ -1,3 +1,9 @@
+//! Python bindings for the predsync engine.
+//!
+//! The native module is re-exported as the `predsync` package. It owns no
+//! global state: create one encoder per sender and one decoder per incoming
+//! stream. Generated message classes live in `predsync.generated`.
+
 use std::{collections::BTreeMap, ffi::CString, fmt::Write as _};
 
 use pyo3::{
@@ -65,6 +71,10 @@ impl MessageInfo {
     }
 }
 
+/// Registry of custom numeric predictor models.
+///
+/// A registry is `unsendable`: keep it on one thread and pass it to
+/// `encoder_with_registry` or `decoder_with_registry`.
 #[pyclass(name = "Registry", unsendable)]
 struct PyRegistry {
     inner: predsync_core::PredictorRegistry,
@@ -72,6 +82,7 @@ struct PyRegistry {
 
 #[pymethods]
 impl PyRegistry {
+    /// Create an empty registry.
     #[new]
     fn new() -> Self {
         Self {
@@ -79,6 +90,10 @@ impl PyRegistry {
         }
     }
 
+    /// Register a predictor factory under a schema predictor name.
+    ///
+    /// The callable must return an object with `reset`, `update`, `predict`
+    /// and `state_hash` methods.
     fn register_model(
         &mut self,
         py: Python<'_>,
@@ -97,6 +112,10 @@ impl PyRegistry {
         Ok(())
     }
 
+    /// Register a model after replaying a saved trace against it.
+    ///
+    /// The schema and field select the predictor parameters used by the check.
+    /// Raises `ValueError` when the trace does not match.
     #[pyo3(signature = (name, callable, trace, schema_yaml, *, message=0, field=0))]
     #[allow(clippy::too_many_arguments)]
     fn register_model_checked(
@@ -199,6 +218,9 @@ impl predsync_core::predictor::Predictor for PyPredictor {
     }
 }
 
+/// Deterministic frame encoder for one sender.
+///
+/// The encoder is `unsendable`: use it from one thread only.
 #[pyclass(name = "Encoder", unsendable)]
 struct PyEncoder {
     schema_yaml: String,
@@ -207,6 +229,9 @@ struct PyEncoder {
     _registry: Option<PyRegistry>,
 }
 
+/// Deterministic frame decoder for one incoming stream.
+///
+/// The decoder is `unsendable`: use one decoder per publisher.
 #[pyclass(name = "Decoder", unsendable)]
 struct PyDecoder {
     info: MessageInfo,
@@ -214,6 +239,7 @@ struct PyDecoder {
     _registry: Option<PyRegistry>,
 }
 
+/// One successfully decoded frame and its per-field trust flags.
 #[pyclass(name = "DecodedFrame")]
 struct PyDecodedFrame {
     #[pyo3(get)]
@@ -228,11 +254,13 @@ struct PyDecodedFrame {
 
 #[pymethods]
 impl PyDecodedFrame {
+    /// List of `{"validity": str, "value": object}` entries, in schema order.
     #[getter]
     fn fields(&self, py: Python<'_>) -> Py<PyAny> {
         self.fields.clone_ref(py)
     }
 
+    /// List of decoded values in schema order, without validity flags.
     fn values(&self, py: Python<'_>) -> Py<PyAny> {
         self.values.clone_ref(py)
     }
@@ -240,6 +268,10 @@ impl PyDecodedFrame {
 
 #[pymethods]
 impl PyEncoder {
+    /// Create an encoder for one message in a parsed YAML schema.
+    ///
+    /// `tick_ns` converts host time to frame ticks; `max_resets_per_frame`
+    /// limits how many fields may reset in one frame (`None` uses the default).
     #[new]
     #[pyo3(signature = (schema_yaml, *, message=0, tick_ns=1_000_000, max_resets_per_frame=None))]
     fn new(
@@ -269,6 +301,10 @@ impl PyEncoder {
         })
     }
 
+    /// Encode one frame and return `(bytes, info)`.
+    ///
+    /// `values` is either a field-name dict or a schema-order list. `now_ns`
+    /// must be monotonic. The info dict reports lengths and presence counts.
     fn encode(
         &mut self,
         py: Python<'_>,
@@ -313,6 +349,7 @@ impl PyEncoder {
             .unbind())
     }
 
+    /// The schema text supplied at construction.
     #[getter]
     fn schema_yaml(&self) -> &str {
         &self.schema_yaml
@@ -321,6 +358,10 @@ impl PyEncoder {
 
 #[pymethods]
 impl PyDecoder {
+    /// Create a decoder for one message in a parsed YAML schema.
+    ///
+    /// `resync_n` controls how many gap frames are tolerated before a gap
+    /// forces a resynchronisation. The decoder never reads the host clock.
     #[new]
     #[pyo3(signature = (schema_yaml, *, message=0, resync_n=3))]
     fn new(schema_yaml: String, message: usize, resync_n: u8) -> PyResult<Self> {
@@ -337,6 +378,10 @@ impl PyDecoder {
         })
     }
 
+    /// Decode exactly one complete frame.
+    ///
+    /// Raises `DecodeError` with a `kind` for a short, corrupt, stale or
+    /// unknown frame. Rejected frames do not change predictor state.
     fn feed(&mut self, py: Python<'_>, frame: &[u8]) -> PyResult<PyDecodedFrame> {
         let decoded = self.decoder.feed(frame).map_err(|e| raise_decode(py, e))?;
         decoded_to_py(py, &self.info, decoded)
@@ -538,6 +583,7 @@ fn py_to_slot(
     })
 }
 
+/// Return a mapping of qualified message name to message ID.
 #[pyfunction]
 fn message_ids(yaml: &str) -> PyResult<BTreeMap<String, u8>> {
     let set = parse_schema(yaml)
@@ -550,6 +596,9 @@ fn message_ids(yaml: &str) -> PyResult<BTreeMap<String, u8>> {
         .collect())
 }
 
+/// Install the generated demo message classes as `predsync.generated`.
+///
+/// Called automatically when the `predsync` package is imported.
 #[pyfunction]
 fn install_generated(py: Python<'_>, package_name: &str) -> PyResult<()> {
     let yaml = include_str!("../../../examples/generated_example/schema/telemetry.yaml");
@@ -569,6 +618,7 @@ fn install_generated(py: Python<'_>, package_name: &str) -> PyResult<()> {
     Ok(())
 }
 
+/// Create an encoder that can use registered custom predictors.
 #[pyfunction]
 #[pyo3(signature = (schema_yaml, *, message=0, tick_ns=1_000_000, max_resets_per_frame=None, registry=None))]
 fn encoder_with_registry(
@@ -612,6 +662,7 @@ fn encoder_with_registry(
     })
 }
 
+/// Create a decoder that can use registered custom predictors.
 #[pyfunction]
 #[pyo3(signature = (schema_yaml, *, message=0, resync_n=3, registry=None))]
 fn decoder_with_registry(
@@ -638,6 +689,7 @@ fn decoder_with_registry(
     })
 }
 
+/// Python bindings for deterministic low-bandwidth predictor-state sync.
 #[pymodule]
 fn predsync(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEncoder>()?;

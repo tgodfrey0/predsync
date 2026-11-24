@@ -325,6 +325,15 @@ name = "predsync-schema"
 version = "0.1.0"
 
 [[package]]
+name = "predsync-serial-cobs-example"
+version = "0.1.0"
+dependencies = [
+ "predsync-compiler",
+ "predsync-core",
+ "predsync-qemu-scenario",
+]
+
+[[package]]
 name = "predsync-testkit"
 version = "0.1.0"
 dependencies = [
@@ -332,6 +341,14 @@ dependencies = [
  "predsync-core",
  "predsync-qemu-scenario",
  "predsync-schema",
+]
+
+[[package]]
+name = "predsync-udp-example"
+version = "0.1.0"
+dependencies = [
+ "predsync-compiler",
+ "predsync-core",
 ]
 
 [[package]]

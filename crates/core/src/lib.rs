@@ -1,3 +1,20 @@
+//! Deterministic encoder and decoder for low-bandwidth predictor-state sync.
+//!
+//! The crate is `no_std`. With the default `alloc` feature, [`Encoder`] and
+//! [`Decoder`] accept owned [`Value`]s and allocate output buffers for you.
+//! Disable `alloc` and use `with_storage`/`plan_into`/`decode_into` to supply
+//! every scratch buffer yourself. The wire format is identical on both paths.
+//!
+//! ```
+//! use predsync_core::Slot;
+//!
+//! let slot = Slot::from_f64(1.25);
+//! assert_eq!(slot.as_f64(), 1.25);
+//! ```
+//!
+//! See the `predsync-compiler` crate for YAML parsing and typed wrapper
+//! generation, and the book in `docs/book` for the protocol contract.
+
 #![no_std]
 
 #[cfg(feature = "alloc")]

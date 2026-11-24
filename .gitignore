@@ -12,4 +12,6 @@ dist/
 *.whl
 *.so
 .venv/
+/docs/book/book/
+/docs/site/
 

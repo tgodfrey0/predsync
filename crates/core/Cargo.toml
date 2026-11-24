@@ -3,6 +3,10 @@ name = "predsync-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = ["alloc"]
@@ -13,7 +17,7 @@ test-support = []
 [dependencies]
 heapless = "0.8"
 libm = "0.2"
-predsync-schema = { path = "../schema", default-features = false }
+predsync-schema = { version = "0.1.0", path = "../schema", default-features = false }
 
 [dev-dependencies]
-predsync-compiler = { path = "../compiler" }
+predsync-compiler = { version = "0.1.0", path = "../compiler" }

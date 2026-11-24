@@ -1,0 +1,20 @@
+[package]
+name = "predsync-serial-cobs-example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["host"]
+host = ["dep:predsync-compiler", "predsync-core/alloc", "predsync-qemu-scenario/alloc"]
+
+[[bin]]
+name = "serial-cobs-example"
+path = "src/main.rs"
+required-features = ["host"]
+
+[dependencies]
+predsync-core = { path = "../../crates/core", default-features = false }
+predsync-qemu-scenario = { path = "../../tests/qemu/scenario", default-features = false }
+predsync-compiler = { path = "../../crates/compiler", optional = true }

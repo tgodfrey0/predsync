@@ -108,3 +108,32 @@ Decision: `tests/fuzz` is a standalone Cargo workspace so `libfuzzer-sys` stays 
 Decision: the 60-second CI budget is split evenly across the three targets. `FUZZ_SECONDS=1800` selects the 30-minute acceptance run. The seed corpus is copied to a temporary directory before each run, so libFuzzer never rewrites committed seeds; crashes go to the gitignored `tests/fuzz/artifacts/`.
 
 Decision: `decoder_feed` uses the first byte as a schema selector and primes each fresh decoder with one deterministic valid frame before feeding the fuzz bytes. This reaches predictor and opaque-slot paths while still testing the exact `Decoder::feed` entry point. The invariant is checked around every call: if `feed` returns `Err`, the predictor hashes before and after must match. `schema_parse` feeds lossy UTF-8 bytes to the YAML parser. `yaml_to_schema` drives choices in a valid YAML template from fuzz bytes, then runs schema parsing plus Rust and Python code generation on accepted documents.
+
+## M15: licence, citation and public documentation scope (resolved)
+
+The plan named `CITATION.cff` and licence files but did not say which licence,
+whether the private Obsidian notes should be published, or which link checker
+should run in CI.
+
+Decision: the project is MIT only. Workspace Cargo metadata, the Python package
+metadata and the standalone QEMU firmware manifest now declare MIT, and one
+root `LICENSE` file is the canonical text. `CITATION.cff` is intentionally omitted.
+The mdBook is freshly written public library documentation; the Obsidian vault
+remains private authoring material and is neither copied nor linked. CI checks
+local links and fragments with `lychee --offline --include-fragments`, so a docs
+build never depends on internet access. External URL checks can be added later
+as a nightly stage once canonical project URLs exist.
+
+## M15: example deliverables and framing (resolved)
+
+The plan listed host examples but not their scope, dependencies or CI policy.
+
+Decision: implement UDP, serial/COBS, ROS 2 and C quickstart examples in M15.
+UDP uses `std::net::UdpSocket` with one datagram per frame. The serial example
+keeps its library `no_std` and allocation-free by wrapping the shared QEMU
+scenario; COBS framing and delimiter handling live in that example, not in the
+protocol. The real-port driver is host-only and uses POSIX `stty`; CI runs only
+the deterministic in-memory test and the thumb cross-build. ROS 2 uses
+`std_msgs/msg/UInt8MultiArray`, best-effort QoS, volatile durability and depth 5;
+its codec helper is tested without `rclpy`, while the nodes themselves require a
+sourced ROS 2 installation. No new Rust transport dependencies were added.

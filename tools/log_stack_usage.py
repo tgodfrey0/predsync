@@ -63,6 +63,23 @@ def stack_symbols(object_file: Path) -> list[str]:
     return symbols
 
 
+def unique_objects(objects: list[Path]) -> list[Path]:
+    """Keep the newest object per codegen unit.
+
+    Re-running the build with a different ``RUSTFLAGS`` set leaves a second
+    ``<flags hash>.rcgu.o`` for every codegen unit. Both copies contain the
+    same stack metadata, so counting both doubles every reported total.
+    """
+    by_unit: dict[str, Path] = {}
+    for path in objects:
+        # predsync_core-<crate hash>.<codegen unit>.<flags hash>.rcgu.o
+        unit = path.name.split(".")[1]
+        current = by_unit.get(unit)
+        if current is None or path.stat().st_mtime > current.stat().st_mtime:
+            by_unit[unit] = path
+    return sorted(by_unit.values(), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
 def main() -> None:
     objects = sorted(
         DEPS.glob("predsync_core-*.rcgu.o"),
@@ -74,7 +91,7 @@ def main() -> None:
             "no predsync_core object files found; run `pixi run no-alloc-stack-usage`"
         )
     prefix = objects[0].name.split("-", 1)[1].split(".", 1)[0]
-    matching = [path for path in objects if f"-{prefix}." in path.name]
+    matching = unique_objects([path for path in objects if f"-{prefix}." in path.name])
     entries: list[tuple[str, int]] = []
     for object_file in matching:
         sizes = stack_sizes(object_file)

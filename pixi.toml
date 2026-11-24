@@ -6,6 +6,10 @@ platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
 python = ">=3.11,<4.0"
 maturin = ">=1.16.0,<2"
 pip = ">=26.2.2,<27"
+mdbook = ">=0.5,<0.6"
+pdoc = ">=16,<17"
+doxygen = ">=1.18,<2"
+lychee = ">=0.24,<0.25"
 
 [tasks.fmt]
 cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check"
@@ -51,6 +55,10 @@ description = "Cross-build the schema types for thumbv7em-none-eabihf"
 [tasks.generated-embedded-build]
 cmd = "cargo build -p predsync-generated-example --target thumbv7em-none-eabihf"
 description = "Cross-build the no_std generated-wrapper example for thumbv7em-none-eabihf"
+
+[tasks.serial-cobs-embedded-build]
+cmd = "cargo build -p predsync-serial-cobs-example --no-default-features --lib --target thumbv7em-none-eabihf"
+description = "Cross-build the allocation-free serial COBS example for thumbv7em-none-eabihf"
 
 [tasks.qemu-determinism]
 cmd = "python tools/qemu_determinism.py"
@@ -124,8 +132,65 @@ description = "Replay golden vectors and round-trip tests through the Python bin
 cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
 description = "Build the manylinux-compatible abi3 wheel"
 
+[tasks.examples-build]
+cmd = "cargo build -p predsync-udp-example -p predsync-serial-cobs-example"
+description = "Build the Rust host examples"
+
+[tasks.examples-rust]
+cmd = "cargo test -p predsync-udp-example -p predsync-serial-cobs-example"
+description = "Run the UDP and serial/COBS example self-tests"
+
+[tasks.examples-ros2]
+depends-on = ["python-build"]
+cmd = "python -m unittest discover -s examples/ros2 -t examples/ros2 -p 'test_*.py' -v"
+description = "Run ROS 2 example codec tests without requiring ROS 2"
+
+[tasks.examples]
+depends-on = ["examples-build", "examples-rust", "examples-ros2", "serial-cobs-embedded-build"]
+description = "Run every example build and deterministic self-test"
+
+[tasks.docs-book]
+cmd = "mdbook build docs/book"
+description = "Build the public mdBook into docs/book/book"
+
+[tasks.docs-rust]
+cmd = "cargo doc --workspace --no-deps"
+env = { RUSTDOCFLAGS = "-D warnings" }
+description = "Build rustdoc with warnings denied"
+
+[tasks.docs-doctests]
+cmd = "cargo test --workspace --doc"
+description = "Compile and run all Rust doctests"
+
+[tasks.docs-python]
+depends-on = ["python-build"]
+cmd = "pdoc --output-directory docs/site/api/python predsync"
+description = "Build Python API documentation from the installed extension"
+
+[tasks.docs-c]
+cmd = "doxygen docs/api/c/Doxyfile"
+description = "Build C ABI documentation from the generated header"
+
+[tasks.docs-site]
+depends-on = ["docs-book", "docs-rust", "docs-python", "docs-c"]
+cmd = "python tools/build_docs_site.py"
+description = "Assemble docs/site with a landing page and all API references"
+
+[tasks.docs-links]
+depends-on = ["docs-site"]
+cmd = "python tools/check_links.py"
+description = "Check local links and fragments in documentation sources and generated site"
+
+[tasks.docs]
+depends-on = ["docs-doctests", "docs-links"]
+description = "Build all documentation and check local links"
+
+[tasks.publish-dry-run]
+cmd = "python tools/publish_dry_run.py"
+description = "Build the wheel and run non-destructive package dry runs"
+
 [tasks.check]
-depends-on = ["fmt", "clippy", "test", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model", "fuzz-build", "fuzz-clippy", "fuzz-tests"]
+depends-on = ["fmt", "clippy", "test", "docs", "examples", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model", "fuzz-build", "fuzz-clippy", "fuzz-tests"]
 description = "Run every check that is green at the current milestone"
 
 [tasks.ci]

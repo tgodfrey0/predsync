@@ -137,6 +137,11 @@ fn generate_header_message(message: &MessageSchema) -> Result<String, CodegenErr
     for enum_def in &message.enums {
         let name = format!("{structure}{}", pascal(&enum_def.name));
         let enum_prefix = enum_prefix(&structure, &enum_def.name);
+        let _ = writeln!(
+            out,
+            "/** Generated enum for schema enum `{}`. */",
+            enum_def.name
+        );
         let _ = writeln!(out, "typedef enum {name} {{");
         for (index, variant) in enum_def.variants.iter().enumerate() {
             let _ = writeln!(out, "    {}_{} = {index},", enum_prefix, constant(variant));
@@ -144,6 +149,11 @@ fn generate_header_message(message: &MessageSchema) -> Result<String, CodegenErr
         let _ = writeln!(out, "}} {name};\n");
     }
 
+    let _ = writeln!(
+        out,
+        "/** Fixed-capacity message struct for schema message `{}`. */",
+        message.name
+    );
     let _ = writeln!(out, "typedef struct {structure} {{");
     for field in &message.fields {
         match &field.ty {
@@ -174,10 +184,24 @@ fn generate_header_message(message: &MessageSchema) -> Result<String, CodegenErr
         }
     }
     let _ = writeln!(out, "}} {structure};\n");
+    let _ = writeln!(out, "/**");
+    let _ = writeln!(out, " * Convert a typed message into engine values.");
+    let _ = writeln!(
+        out,
+        " * `out` holds at most `cap` values; `scratch` holds at most `scratch_cap` words."
+    );
+    let _ = writeln!(out, " */");
     let _ = writeln!(
         out,
         "PredsyncStatus {prefix}_pack(const {structure} *msg, PredsyncValue *out, size_t cap, size_t *out_len, uint64_t *scratch, size_t scratch_cap);"
     );
+    let _ = writeln!(out, "/**");
+    let _ = writeln!(out, " * Fill a typed message from engine values.");
+    let _ = writeln!(
+        out,
+        " * `values` holds `len` entries; `out` is caller-owned."
+    );
+    let _ = writeln!(out, " */");
     let _ = writeln!(
         out,
         "PredsyncStatus {prefix}_unpack(const PredsyncValue *values, size_t len, {structure} *out);\n"

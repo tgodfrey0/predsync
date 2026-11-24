@@ -120,3 +120,49 @@
 - M14 proof: the 60-second run completed with no crashes: 163,418 `decoder_feed` executions, 917,429 `schema_parse` executions and 334,617 `yaml_to_schema` executions. The 30-minute acceptance run also completed with no crashes or artifacts: 4,743,377 `decoder_feed`, 18,010,951 `schema_parse` and 11,063,783 `yaml_to_schema` executions (33,818,111 total). The checked-in corpus remained unchanged at 14 files.
 - Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `pixi run check` and `pixi run ci` all pass with the fuzz crate included. `pixi run ci` repeated the 60-second fuzz stage with no crashes. QEMU determinism still reports the M13d digests unchanged.
 - Deferred: documentation and release preparation (M15).
+
+## M15. Public documentation and examples (done)
+
+- Done: the repository now has a public release front door (`README.md`, MIT
+  `LICENSE`, `CHANGELOG.md`) and workspace/package metadata with a description,
+  categories and readme. All declarations use MIT only; the single root `LICENSE`
+  is packaged with every Cargo crate and the Python wheel. `CITATION.cff` is
+  intentionally omitted and recorded in `QUESTIONS.md`. No repository, homepage
+  or badge URLs were invented because the project has no canonical remote.
+- Documentation: `docs/book` is a standalone public mdBook guide (quickstarts,
+  schema language, protocol, guarantees, API guides, embedded use, examples,
+  testing and development). It documents library behaviour only; private prompts,
+  milestone status, `QUESTIONS.md` decisions and vault links stay in the private
+  Obsidian notes. `tools/build_docs_site.py` assembles `docs/site/` from the
+  book, rustdoc, pdoc and Doxygen output and writes a landing page plus a rustdoc
+  crate index (recent rustdoc no longer emits a workspace index). Generated
+  output is gitignored. Rust crate docs and doctests cover schema parsing,
+  encode/decode and generated wrappers; PyO3 classes, generated Rust/Python/C
+  wrappers and the C header carry doc comments.
+- Link checking: `tools/check_links.py` runs `lychee --offline --include-fragments`
+  over authored Markdown and a second offline pass over the generated site. The
+  site pass checks file existence without fragment resolution because rustdoc and
+  mdBook emit line-range anchors that are not HTML fragments, and uses
+  `--root-dir` for mdBook's root-relative `404.html` link. External URL checks
+  are deliberately not part of normal CI; they are deferred until canonical
+  project URLs exist.
+- Examples: `examples/udp` sends one predsync frame per datagram and includes a
+  deterministic loopback self-test; `examples/serial_cobs` is a `no_std`,
+  allocation-free COBS framer over the shared QEMU scenario with an optional
+  host-only POSIX serial driver; `examples/ros2` provides `std_msgs/UInt8MultiArray`
+  `rclpy` talker/listener with best-effort, volatile, depth-5 QoS and skip-free
+  codec tests; `examples/c/quickstart.c` is a complete, warning-clean C ABI
+  encode/decode program compiled and run by the C ABI suite. All four are
+  wired into `pixi run examples` and the book.
+- Packaging: `tools/publish_dry_run.py` lists and packages each publishable Cargo
+  crate and builds the abi3 wheel into a temporary directory, checking that the
+  licence, README and Python type stubs are present without uploading anything.
+  Jenkins adds `examples`, `docs` and a nightly `publish-dry-run` stage.
+- Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings`, `cargo test --workspace`, `cargo test --workspace --doc`,
+  `pixi run docs`, `pixi run examples`, `pixi run publish-dry-run` and
+  `pixi run c-header-check` all pass. The serial/COBS example was debugged to a
+  24-frame round-trip and a `host` feature that shares `predsync-core/alloc`
+  with the scenario crate.
+- Deferred: none for this milestone. External URL link checks and real
+  publishing remain manual/nightly follow-ups once canonical URLs exist.

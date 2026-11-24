@@ -1,0 +1,14 @@
+[book]
+title = "predsync"
+authors = ["Toby Godfrey"]
+language = "en"
+src = "src"
+description = "Library guide and protocol reference for predsync"
+
+[build]
+create-missing = false
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "navy"
+additional-css = []

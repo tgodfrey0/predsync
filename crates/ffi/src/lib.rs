@@ -206,9 +206,9 @@ pub fn value_scalar(bits: u64, element: PredsyncScalarKind) -> PredsyncValue {
 
 /// C callback signature for a runtime custom predictor model.
 ///
-/// All function pointers may be null except `predict` and `state_hash` are optional? no:
-/// `reset`, `update`, `predict`, `state_hash` must be non-null. `ctx` is passed through.
-/// The callback is outside predsync cross-platform bit-exactness guarantees.
+/// `reset`, `update`, `predict` and `state_hash` must all be non-null. `ctx` is
+/// passed through unchanged on every call. The callback is outside predsync's
+/// cross-platform bit-exactness guarantees.
 pub type PredsyncModelReset = unsafe extern "C" fn(ctx: *mut c_void);
 pub type PredsyncModelUpdate = unsafe extern "C" fn(ctx: *mut c_void, t: u64, x: f64) -> i32;
 pub type PredsyncModelPredict =
