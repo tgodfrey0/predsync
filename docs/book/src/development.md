@@ -12,6 +12,9 @@ commands below run from the repository root through `pixi run`.
 | `test` / `tests` | Run the full Rust workspace test suite. |
 | `build` | Build all workspace crates. |
 | `docs` | Build the book, API references and site, run doctests and check local links. |
+| `schema-check` | Validate schema sets and print the message-ID table. |
+| `schema-build` | Generate a Rust wrapper module from schema sets without a `build.rs`. |
+| `rust-targets` | Install the pinned embedded std targets into the pixi Rust sysroot. |
 | `examples` | Build and run all deterministic example self-tests. |
 | `check` | Every local check that is green at this milestone, including docs and examples. |
 | `ci` | `check` plus the 60-second fuzz stage. |
@@ -23,11 +26,14 @@ Python bindings, embedded cross-builds, QEMU determinism and fuzzing. The
 ## CI agent requirements
 
 The Jenkins `bootstrap` stage installs pixi into `~/.pixi/bin` if it is not
-already on `PATH`, then makes pixi available to every later stage. It also
-checks the agent prerequisites: `rustup` (the `thumbv7em-none-eabihf` target is
-added automatically), a C++ compiler for libFuzzer, and `qemu-system-arm`. The
-QEMU task falls back to a pinned local download when the emulator is absent.
-The README build badge links to the Jenkins job.
+already on `PATH`, runs `pixi install`, and calls `pixi run rust-targets`. The
+pixi environment provides the pinned Rust toolchain, rustfmt, clippy and the C++
+compiler used by libFuzzer; no `rustup` installation is required on the agent.
+`rust-targets` downloads the matching Rust 1.100.0 standard libraries for
+`thumbv7em-none-eabi` and `thumbv7em-none-eabihf` into the pixi sysroot. Only
+`qemu-system-arm` remains optional: the QEMU task falls back to a pinned local
+download when the emulator is absent. The README build badge links to the
+Jenkins job.
 
 ## Documentation build
 

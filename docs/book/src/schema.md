@@ -59,8 +59,6 @@ IDs across receiver sets.
 | `[T]` | 16-bit element count, then bit-packed elements of scalar or enum type `T` |
 
 A list type is written as a one-element YAML sequence, for example `type: [u16]`.
-The older quoted `type: "list[u16]"` spelling is rejected with a migration
-error; it does not change the wire format.
 
 Nested lists, lists of strings and maps are not supported in v1. Every string
 or list field must declare `max_len` in `1..=65535`; the decoder validates wire
@@ -69,8 +67,7 @@ lengths against it before allocating or copying.
 ## Predictors and tolerance
 
 The predictor discriminator is `type`, as in
-`predictor: { type: linear, window: 5 }`. The older `kind:` key is rejected with
-a migration error.
+`predictor: { type: linear, window: 5 }`.
 
 Numeric fields may use `linear`, `quadratic`, `cubic` or `hold_last`, and must
 declare a tolerance. `window` is required for polynomial predictors and must be

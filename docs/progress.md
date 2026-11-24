@@ -166,3 +166,36 @@
   with the scenario crate.
 - Deferred: none for this milestone. External URL link checks and real
   publishing remain manual/nightly follow-ups once canonical URLs exist.
+
+## Post-M15. CLI generation and self-contained CI (done)
+
+- Schema syntax: list fields use `type: [u16]` and predictors use
+  `predictor: { type: linear, window: 4 }`. The superseded quoted `list[u16]`
+  and `kind:` spellings are rejected with errors naming the replacement, but
+  public docs describe only the current syntax. Parsed-schema fingerprints,
+  golden frame bytes and state hashes are unchanged; only `schema_yaml` text in
+  vectors and traces changed.
+- CLI: `predsync schema_build --set <dir-or-file>... --out <file>` (alias
+  `schema-build`) runs the schema-set checks and writes deterministic Rust
+  wrappers without a custom `build.rs`. `predsync schema_check` is unchanged
+  apart from accepting the `schema-check` alias. `predsync help` lists both
+  commands, and pixi tasks `schema-check` and `schema-build` wrap them.
+  `Builder` remains the library API for `build.rs`, custom predictors and
+  Python/C generation.
+- Toolchain and CI: Rust is pinned to 1.100.0 in both `rust-toolchain.toml` and
+  `pixi.toml`; pixi also provides `cxx-compiler` for libFuzzer. The Jenkins
+  bootstrap installs pixi, runs `pixi install` and `pixi run rust-targets`, and
+  no longer requires `rustup` on the agent. `tools/install_rust_targets.py`
+  installs the pinned `thumbv7em-none-eabi` and `thumbv7em-none-eabihf` standard
+  libraries into the pixi sysroot and caches the downloads under `.pixi/`.
+  Clippy's 1.100 `needless_range_loop` warning was fixed in the decoder.
+- Docs and examples: the CLI guide, Rust API guide, generated-wrapper page,
+  development guide and README document both commands and the pixi toolchain.
+  Python examples load `examples/generated_example/schema/telemetry.yaml` from a
+  file path instead of embedding YAML; the wheel still ships no schema file.
+  The zero-allocation test counts allocations per thread so parallel test
+  execution cannot make its steady-state assertion flaky.
+- Checks: `pixi run check`, `pixi run ci`, `pixi run docs`,
+  `pixi run publish-dry-run`, `pixi run schema-check` and `pixi run schema-build`
+  all pass with Rust 1.100.0. QEMU determinism digests and the generated C
+  header are unchanged.

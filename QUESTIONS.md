@@ -154,8 +154,30 @@ differs. The full-trace manifest hash was regenerated after confirming that
 `schema_yaml` is the only changed key across 200 sampled traces.
 
 Decision: the Jenkins agent bootstraps pixi from the official installer when it
-is missing and resolves it from `~/.pixi/bin` in every stage. The bootstrap also
-installs the `thumbv7em-none-eabihf` target and checks for a C++ compiler and
-QEMU. The README badge is a shields.io Jenkins badge pointing at
+is missing and resolves it from `~/.pixi/bin` in every stage. The bootstrap
+installs the pixi environment, adds the pinned `thumbv7em-none-eabi` and
+`thumbv7em-none-eabihf` standard libraries to that environment's sysroot, and
+checks for a C++ compiler and QEMU. No `rustup` installation is required on the
+agent. The README badge is a shields.io Jenkins badge pointing at
 `https://jenkins.tgodfrey.com/job/Predsync/`; the server's own badge endpoints
 return 404, so shields.io is the working source.
+
+## Post-M15: CLI build and toolchain (resolved)
+
+Decision: add `predsync schema_build` (hyphen alias `schema-build`) so simple
+projects can generate a Rust wrapper module without a custom `build.rs`. It runs
+the same set checks as `schema_check`, accepts repeatable `--set` paths and a
+required `--out`, and writes deterministic Rust source. Hyphen aliases are
+accepted for both commands. `Builder` remains the library entry point for
+`build.rs`, custom predictors and Python/C generation. Pixi tasks
+`schema-check` and `schema-build` expose the CLI commands.
+
+Decision: pin Rust to 1.100.0 in both `rust-toolchain.toml` and `pixi.toml` so
+rustup users and pixi users see the same compiler and Clippy lints. Clippy's new
+`needless_range_loop` warning was fixed in the decoder rather than suppressed.
+
+Decision: do not ship a schema YAML file in the Python wheel. The public Python
+examples load the checked-in `examples/generated_example/schema/telemetry.yaml`
+from a file path and all use the same four-field `Telemetry` message. Generated
+`Telemetry.schema_yaml` remains available from `predsync.generated` for callers
+that want the embedded text.

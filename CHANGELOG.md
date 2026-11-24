@@ -7,6 +7,15 @@ Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `predsync schema_build` (alias `schema-build`) generates a Rust wrapper module
+  from one or more schema sets without a custom `build.rs`. The `schema-check`
+  and `schema-build` pixi tasks wrap the two CLI commands, and `predsync help`
+  lists them.
+- `pixi run rust-targets` installs the pinned Rust 1.100.0 embedded standard
+  libraries into the pixi sysroot, so CI no longer needs `rustup`.
+
 ### Changed
 
 - Schema YAML now writes list types as `type: [u16]` and predictor kinds as
@@ -14,8 +23,13 @@ Versioning.
   rejected with migration errors. The wire format and schema fingerprints are
   unchanged; only schema source text changes, so golden vectors and generated
   traces have new `schema_yaml` text and a new full-trace manifest hash.
-- Jenkins bootstraps pixi and checks agent prerequisites before the test stages,
-  and the README shows the Jenkins build badge.
+- Jenkins bootstraps pixi, installs the embedded Rust targets into the pixi
+  sysroot, and uses the pixi-provided C++ compiler before the test stages. The
+  README shows the Jenkins build badge.
+- The Rust toolchain is pinned to 1.100.0 in both `rust-toolchain.toml` and
+  `pixi.toml`. Public docs no longer discuss superseded schema spellings, and
+  the Python demos load a checked-in schema file and use the same four-field
+  `Telemetry` message.
 
 ## [0.1.0] - 2026-11-24
 

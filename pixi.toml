@@ -10,6 +10,8 @@ mdbook = ">=0.5,<0.6"
 pdoc = ">=16,<17"
 doxygen = ">=1.18,<2"
 lychee = ">=0.24,<0.25"
+rust = "=1.100.0"
+cxx-compiler = ">=2.0.0,<3"
 
 [tasks.fmt]
 cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check"
@@ -35,7 +37,20 @@ description = "Alias for the test task"
 cmd = "cargo build --workspace"
 description = "Build all workspace crates"
 
+[tasks.rust-targets]
+cmd = "python tools/install_rust_targets.py"
+description = "Install the pinned Rust std libraries for the embedded targets into the pixi sysroot"
+
+[tasks.schema-check]
+cmd = "cargo run -p predsync-compiler --bin predsync -- schema_check"
+description = "Validate one or more schema sets and print the message-ID table"
+
+[tasks.schema-build]
+cmd = "cargo run -p predsync-compiler --bin predsync -- schema_build"
+description = "Generate Rust wrappers from schema sets without a build.rs"
+
 [tasks.embedded-build]
+depends-on = ["rust-targets"]
 cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf"
 description = "Cross-build the core for thumbv7em-none-eabihf with no alloc"
 
@@ -44,23 +59,28 @@ cmd = "cargo test -p predsync-core --test bounded_alloc"
 description = "Prove alloc/bounded byte identity and zero steady-state allocations through fixed storage"
 
 [tasks.no-alloc-stack-usage]
+depends-on = ["rust-targets"]
 env = { RUSTC_BOOTSTRAP = "1", RUSTFLAGS = "-Z emit-stack-sizes=yes -C save-temps" }
 cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf && python tools/log_stack_usage.py"
 description = "Build the true no-alloc thumb target and log core stack usage to docs/no_alloc_stack_usage.txt"
 
 [tasks.schema-embedded-build]
+depends-on = ["rust-targets"]
 cmd = "cargo build -p predsync-schema --target thumbv7em-none-eabihf"
 description = "Cross-build the schema types for thumbv7em-none-eabihf"
 
 [tasks.generated-embedded-build]
+depends-on = ["rust-targets"]
 cmd = "cargo build -p predsync-generated-example --target thumbv7em-none-eabihf"
 description = "Cross-build the no_std generated-wrapper example for thumbv7em-none-eabihf"
 
 [tasks.serial-cobs-embedded-build]
+depends-on = ["rust-targets"]
 cmd = "cargo build -p predsync-serial-cobs-example --no-default-features --lib --target thumbv7em-none-eabihf"
 description = "Cross-build the allocation-free serial COBS example for thumbv7em-none-eabihf"
 
 [tasks.qemu-determinism]
+depends-on = ["rust-targets"]
 cmd = "python tools/qemu_determinism.py"
 description = "Run the Cortex-M4 semihosting scenario and compare its hashes with the host"
 

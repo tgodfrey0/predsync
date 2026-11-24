@@ -68,38 +68,44 @@ fn main() {
 
 ## Python quickstart
 
+The wheel does not bundle schema YAML. Load the schema from a file path in your
+project; this example uses the checked-in demo schema from a source checkout:
+
 ```python
+from pathlib import Path
+
 import predsync
+from predsync.generated import Telemetry, TelemetryMode
 
-SCHEMA = """
-name: telemetry
-sync: { refresh: 8, reset: 32 }
-fields:
-  - name: x
-    type: f64
-    quantise: 0.01
-    range: [-100.0, 100.0]
-    predictor: { type: linear, window: 4 }
-    tolerance: { abs: 0.01 }
-"""
+schema_yaml = Path("examples/generated_example/schema/telemetry.yaml").read_text()
+sample = Telemetry(
+    x=1.25,
+    mode=TelemetryMode.Active,
+    label="nominal",
+    samples=[7, 8, 9],
+)
 
-encoder = predsync.Encoder(SCHEMA, message=0, tick_ns=1_000_000)
-decoder = predsync.Decoder(SCHEMA, message=0, resync_n=1)
+encoder = predsync.Encoder(schema_yaml, message=Telemetry.message_index, tick_ns=1_000_000)
+decoder = predsync.Decoder(schema_yaml, message=Telemetry.message_index, resync_n=1)
 for tick in range(3):
-    frame, _ = encoder.encode({"x": 1.25}, tick * 1_000_000)
-    assert decoder.feed(frame).values() == [1.25]
+    frame, _ = encoder.encode(sample.to_values(), tick * 1_000_000)
+    assert Telemetry.from_values(decoder.feed(frame).values()) == sample
 ```
 
 ## C and command line
 
 The C ABI is documented in [the C API guide](docs/book/src/api/c.md), with a
 complete program in [`examples/c/quickstart.c`](examples/c/quickstart.c). To
-validate schemas before deployment:
+validate schemas or generate a Rust wrapper module without a `build.rs`:
 
 ```sh
-cargo run -p predsync-compiler --bin predsync -- \
-  schema_check --set examples/schema_sets/alpha --set examples/schema_sets/beta
+pixi run schema-check --set examples/schema_sets/alpha --set examples/schema_sets/beta
+pixi run schema-build --set examples/generated_example/schema/telemetry.yaml --out src/telemetry.rs
 ```
+
+The equivalent direct commands use
+`cargo run -p predsync-compiler --bin predsync -- schema_check` and
+`... schema_build`; see [the CLI guide](docs/book/src/quickstart/cli.md).
 
 ## Examples
 

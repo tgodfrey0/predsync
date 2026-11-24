@@ -421,10 +421,10 @@ impl<'a, P: PredictorBuilder + 'static> Decoder<'a, P> {
         if frame.len() < offset + presence_bytes + 2 {
             return Err(DecodeError::TooShort);
         }
-        for slot in 0..n_pred {
+        for (slot, entry) in out.presence.iter_mut().enumerate().take(n_pred) {
             let code =
                 read_bits(frame, offset * 8 + slot * 2, 2).map_err(|_| DecodeError::Malformed)?;
-            out.presence[slot] = match code {
+            *entry = match code {
                 0 => Presence::Predicted,
                 1 => Presence::Included,
                 2 => Presence::Refresh,

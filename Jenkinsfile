@@ -41,16 +41,14 @@ pipeline {
                     }
                     "$PIXI" --version
 
-                    command -v rustup >/dev/null 2>&1 || {
-                        echo "missing prerequisite: rustup" >&2
-                        exit 1
-                    }
-                    rustup target add thumbv7em-none-eabihf
+                    # The pixi environment provides the pinned Rust toolchain.
+                    # Install the embedded std components into its sysroot; no
+                    # rustup installation is required on the agent.
+                    "$PIXI" install
+                    "$PIXI" run rust-targets
 
-                    if ! command -v c++ >/dev/null 2>&1 &&
-                       ! command -v clang++ >/dev/null 2>&1 &&
-                       ! command -v g++ >/dev/null 2>&1; then
-                        echo "missing prerequisite: a C++ compiler for libFuzzer (c++, clang++ or g++)" >&2
+                    if ! "$PIXI" run sh -c 'c++ --version >/dev/null 2>&1 || clang++ --version >/dev/null 2>&1'; then
+                        echo "missing prerequisite: a C++ compiler for libFuzzer in the pixi environment" >&2
                         exit 1
                     fi
 

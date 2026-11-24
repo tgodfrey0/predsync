@@ -7,6 +7,7 @@
 #![cfg(feature = "alloc")]
 
 use std::alloc::{GlobalAlloc, Layout as AllocLayout, System};
+use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,13 +26,22 @@ use predsync_schema::SchemaSet;
 
 struct CountingAllocator;
 
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    // Count allocations on the calling thread only. Other test threads and the
+    // harness can allocate while a test is running, so a process-wide counter
+    // makes the steady-state assertion flaky under parallel execution.
+    static THREAD_ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
 static DEALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+fn thread_allocations() -> usize {
+    THREAD_ALLOCATIONS.with(Cell::get)
+}
+
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: AllocLayout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        let _ = THREAD_ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         unsafe { System.alloc(layout) }
     }
 
@@ -41,7 +51,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: AllocLayout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        let _ = THREAD_ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
@@ -342,7 +352,7 @@ fn bounded_engine_steady_state_does_not_allocate() {
             field_count
         ];
 
-        let before = ALLOCATIONS.load(Ordering::Relaxed);
+        let before = thread_allocations();
         let mut plan = PlanBuf {
             presence: &mut presence,
             finals: &mut finals,
@@ -371,7 +381,7 @@ fn bounded_engine_steady_state_does_not_allocate() {
             Ok(_) => {}
             Err(error) => panic!("unexpected steady-state decode error: {error:?}"),
         }
-        steady_allocations += ALLOCATIONS.load(Ordering::Relaxed) - before;
+        steady_allocations += thread_allocations() - before;
     }
     assert_eq!(steady_allocations, 0, "steady-state engine allocated");
 }
