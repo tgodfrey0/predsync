@@ -1,0 +1,27 @@
+[package]
+name = "predsync-ros2-example"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+ros2 = ["dep:futures", "dep:r2r"]
+
+[dependencies]
+futures = { version = "0.3", optional = true }
+predsync-compiler = { path = "../../crates/compiler" }
+predsync-core = { path = "../../crates/core" }
+predsync-generated-example = { path = "../generated_example" }
+r2r = { version = "=0.9.7", optional = true }
+
+[[bin]]
+name = "talker"
+path = "src/bin/talker.rs"
+required-features = ["ros2"]
+
+[[bin]]
+name = "listener"
+path = "src/bin/listener.rs"
+required-features = ["ros2"]

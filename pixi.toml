@@ -14,15 +14,15 @@ rust = "=1.100.0"
 cxx-compiler = ">=2.0.0,<3"
 
 [tasks.fmt]
-cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check"
+cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check && cargo fmt --manifest-path examples/ros2/Cargo.toml -- --check"
 description = "Check formatting without modifying files"
 
 [tasks.fmt-fix]
-cmd = "cargo fmt --all && cargo fmt --manifest-path tests/fuzz/Cargo.toml"
-description = "Apply rustfmt to the workspace and fuzz crate"
+cmd = "cargo fmt --all && cargo fmt --manifest-path tests/fuzz/Cargo.toml && cargo fmt --manifest-path examples/ros2/Cargo.toml"
+description = "Apply rustfmt to the workspace, fuzz crate and standalone ROS 2 example"
 
 [tasks.clippy]
-cmd = "cargo clippy --workspace --all-targets -- -D warnings"
+cmd = "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy --manifest-path examples/ros2/Cargo.toml --all-targets -- -D warnings"
 description = "Lint all targets with warnings denied"
 
 [tasks.test]
@@ -161,9 +161,13 @@ cmd = "cargo test -p predsync-udp-example -p predsync-serial-cobs-example"
 description = "Run the UDP and serial/COBS example self-tests"
 
 [tasks.examples-ros2]
-depends-on = ["python-build"]
-cmd = "python -m unittest discover -s examples/ros2 -t examples/ros2 -p 'test_*.py' -v"
+cmd = "cargo test --manifest-path examples/ros2/Cargo.toml"
 description = "Run ROS 2 example codec tests without requiring ROS 2"
+
+[tasks.examples-ros2-build]
+cmd = "cargo build --manifest-path examples/ros2/Cargo.toml --release --features ros2 --bins"
+env = { IDL_PACKAGE_FILTER = "std_msgs" }
+description = "Build the r2r talker and listener with a sourced ROS 2 installation"
 
 [tasks.examples]
 depends-on = ["examples-build", "examples-rust", "examples-ros2", "serial-cobs-embedded-build"]

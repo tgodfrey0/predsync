@@ -17,7 +17,7 @@ The individual tasks are documented in [Development and release](development.md)
 
 | Layer | Command | What it proves |
 |---|---|---|
-| Formatting and lint | `pixi run fmt`, `pixi run clippy` | Workspace and fuzz crate are clean under `-D warnings`. |
+| Formatting and lint | `pixi run fmt`, `pixi run clippy` | Workspace, fuzz crate and standalone ROS 2 example are clean under `-D warnings`. |
 | Rust unit and integration tests | `pixi run test` | Primitives, predictors, schema validation, encoder, decoder, codegen, C header shape. |
 | Doctests | `pixi run docs-doctests` | Public Rust examples compile and run. |
 | Golden vectors | `pixi run test` / `pixi run differential` | All 21 scenario vectors, 8 predictor traces and the manifest are replayed. |

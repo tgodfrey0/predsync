@@ -220,9 +220,28 @@
   must be a DNS-only CNAME from `predsync` to `tgodfrey0.github.io`. No Cloudflare
   API token is used. Jenkins remains the verification gate.
 - Canonical URLs were added to Cargo workspace and crate metadata, Python
-  `[project.urls]`, README links and the public development guide. Public docs
-  also dropped the remaining milestone wording and the private-file reference;
-  the `CITATION.cff` omission stays recorded only in private records.
+  `[project.urls]`, README links and the public development guide. The generated
+  site root is a static redirect to `/book/index.html`; the book stays under
+  `/book/` so its relative `api/...` chapter links do not collide with the
+  generated API tree, and the Rust API index links back to the book directly.
+  Public docs also dropped the remaining milestone wording and the private-file
+  reference; the `CITATION.cff` omission stays recorded only in private records.
 - Publishing is still deferred. crates.io scope is under evaluation; publishing
   all five crates would require breaking the `predsync-core` to
   `predsync-compiler` dev-dependency cycle first.
+
+## Post-M15. ROS 2 example uses r2r (done)
+
+- Replaced the `rclpy` Python package with a standalone Rust crate. `r2r` 0.9.7
+  and `futures` are optional dependencies behind a `ros2` feature, and the two
+  `UInt8MultiArray` nodes have `required-features = ["ros2"]`, so ordinary
+  workspace checks never need a sourced ROS 2 installation or `libclang`.
+- The codec library uses the shared generated telemetry wrapper and owns one
+  encoder and one decoder. Its tests round-trip three frames, drop a rejected
+  frame and check the generated message ID without ROS 2. `pixi run examples`
+  now runs those tests; `pixi run examples-ros2-build` builds the nodes with
+  `IDL_PACKAGE_FILTER=std_msgs`.
+- The example no longer has `package.xml`, a setuptools project or Python node
+  modules. Public docs, the README examples table and the API surface table now
+  describe `r2r` instead of `rclpy`. No protocol or wire-format behaviour
+  changed.

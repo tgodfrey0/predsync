@@ -1,27 +1,38 @@
 # ROS 2 example
 
-Two `rclpy` nodes exchange predsync frames on a `std_msgs/msg/UInt8MultiArray`
+Two `r2r` nodes exchange predsync frames on a `std_msgs/msg/UInt8MultiArray`
 topic with best-effort reliability, volatile durability and a queue depth of 5.
+The example uses the Rust core and generated Rust wrappers; it does not need a
+Python ROS 2 binding or a colcon package.
+
+## Build and run
+
+Source a supported ROS 2 installation (for example Jazzy) before building. The
+`r2r` build needs ROS 2 C introspection libraries and `libclang`; `cargo build`
+is otherwise sufficient.
 
 ```sh
-# source a ROS 2 installation that provides rclpy and std_msgs first
 source /opt/ros/jazzy/setup.bash
-pixi run python-build
-ros2 run predsync_ros2 talker
+pixi run examples-ros2-build
+cargo run --manifest-path examples/ros2/Cargo.toml --features ros2 --bin talker
 # in another shell
-ros2 run predsync_ros2 listener
+cargo run --manifest-path examples/ros2/Cargo.toml --features ros2 --bin listener
 ```
 
-The codec helper (`ros2_example/codec.py`) is independent of ROS 2 and is tested
-with:
+`IDL_PACKAGE_FILTER=std_msgs` is set in this directory's `.cargo/config.toml`
+and by the pixi build task, so `r2r` only generates bindings for the message
+package used here.
+
+The codec library (`src/lib.rs`) is independent of ROS 2 and is tested with:
 
 ```sh
-python -m unittest discover -s examples/ros2 -t examples/ros2 -p 'test_*.py' -v
+pixi run examples-ros2
 ```
 
-`rclpy` is not a pixi dependency. Use a ROS 2 distribution whose Python matches
-the pixi environment (Jazzy or newer for Python 3.11+). The `predsync` wheel is
-abi3 and supports CPython 3.10 and newer.
+That test does not require a sourced ROS 2 installation. It owns one encoder
+and one decoder and round-trips three frames through the generated telemetry
+wrapper. The `ros2` Cargo feature is what enables the `r2r` dependencies and the
+two nodes; the default feature set intentionally excludes them.
 
 Use one decoder per publisher. The predsync message ID selects a message type,
 not a sender, and the example uses a single talker.

@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://predsync.tgodfrey.com/"
+Homepage = "https://predsync.tgodfrey.com/book/index.html"
 Documentation = "https://predsync.tgodfrey.com/api/python/index.html"
 Source = "https://github.com/tgodfrey0/predsync"
 

@@ -3,9 +3,10 @@
 
 The individual documentation tasks build into their own directories. This
 script copies the mdBook and rustdoc output into the site, leaving pdoc and
-Doxygen output where those tools wrote it, and writes the landing page. Recent
-rustdoc versions do not emit a workspace index for ``cargo doc --workspace``,
-so this script also writes a crate index for the Rust reference.
+Doxygen output where those tools wrote it, and writes a root redirect to the
+book. Recent rustdoc versions do not emit a workspace index for
+``cargo doc --workspace``, so this script also writes a crate index for the Rust
+reference.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ PUBLIC_CRATES = (
     "predsync_ffi",
     "predsync",
 )
+BOOK_URL = "https://predsync.tgodfrey.com/book/index.html"
 
 CRATE_INDEX = """<!doctype html>
 <html lang="en">
@@ -44,7 +46,7 @@ CRATE_INDEX = """<!doctype html>
   <ul>
 {links}
   </ul>
-  <p><a href="../../index.html">Back to the documentation index</a></p>
+  <p><a href="../../book/index.html">Back to the book</a></p>
 </body>
 </html>
 """
@@ -64,25 +66,12 @@ INDEX = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="0; url=book/index.html">
+  <link rel="canonical" href="{book_url}">
   <title>predsync documentation</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 48rem; line-height: 1.5; }
-    code { background: #eee; padding: 0.1rem 0.3rem; border-radius: 3px; }
-    li { margin: 0.4rem 0; }
-  </style>
 </head>
 <body>
-  <h1>predsync documentation</h1>
-  <p>Deterministic, low-bandwidth predictor-state synchronisation.</p>
-  <ul>
-    <li><a href="book/index.html">Library guide and protocol reference (mdBook)</a></li>
-    <li><a href="api/rust/index.html">Rust API (rustdoc)</a></li>
-    <li><a href="api/python/index.html">Python API (pdoc)</a></li>
-    <li><a href="api/c/html/index.html">C ABI (Doxygen)</a></li>
-  </ul>
-  <p>The sources for these pages live in <code>docs/book</code>,
-     <code>crates/*/src</code>, <code>crates/py/python</code> and
-     <code>crates/ffi/include/predsync.h</code>.</p>
+  <p>Redirecting to the <a href="book/index.html">predsync book</a>.</p>
 </body>
 </html>
 """
@@ -104,7 +93,9 @@ def main() -> None:
     rust_site = SITE / "api" / "rust"
     replace_directory(RUSTDOC, rust_site)
     (rust_site / "index.html").write_text(rust_crate_index(RUSTDOC), encoding="utf-8")
-    (SITE / "index.html").write_text(INDEX, encoding="utf-8")
+    (SITE / "index.html").write_text(
+        INDEX.replace("{book_url}", BOOK_URL), encoding="utf-8"
+    )
     for path in (
         SITE / "api" / "python" / "index.html",
         SITE / "api" / "c" / "html" / "index.html",

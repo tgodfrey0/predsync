@@ -1,21 +1,29 @@
 # ROS 2 example
 
-`examples/ros2/` wraps the Python bindings in `rclpy` nodes. It demonstrates one
-practical host without making predsync a ROS 2 package.
+`examples/ros2/` uses [`r2r`](https://github.com/sequenceplanner/r2r) Rust nodes
+to carry predsync frames over a best-effort topic. The nodes use the Rust core
+and generated telemetry wrappers; ROS 2 owns only the transport.
 
 ```sh
-# static and codec self-test; does not require ROS 2
-python -m unittest discover -s examples/ros2 -t examples/ros2 -p 'test_*.py' -v
+# codec self-test; does not require ROS 2
+pixi run examples-ros2
 
-# with ROS 2 installed and sourced
-ros2 run predsync_ros2 talker
-ros2 run predsync_ros2 listener
+# with a supported ROS 2 installation sourced
+source /opt/ros/jazzy/setup.bash
+pixi run examples-ros2-build
+cargo run --manifest-path examples/ros2/Cargo.toml --features ros2 --bin talker
+# in another shell
+cargo run --manifest-path examples/ros2/Cargo.toml --features ros2 --bin listener
 ```
 
-The codec helper (`ros2_example/codec.py`) is pure Python apart from the
-`predsync` extension. It owns one encoder and one decoder and converts between
-Python values and UDP-style byte payloads. Unit tests round-trip three frames
-through it without importing `rclpy`.
+`r2r` builds Rust message types from the sourced ROS 2 installation, so no
+colcon package is needed. The example limits generation to `std_msgs` with
+`IDL_PACKAGE_FILTER`. The `ros2` feature enables the `r2r` dependencies; the
+default feature set keeps the codec library testable without ROS 2.
+
+The codec helper (`examples/ros2/src/lib.rs`) owns one encoder and one decoder,
+converts between generated Rust values and byte payloads, and is tested by
+round-tripping three frames and dropping a rejected frame.
 
 The nodes publish and subscribe `std_msgs.msg.UInt8MultiArray` with:
 - `BestEffort` reliability;
@@ -23,8 +31,8 @@ The nodes publish and subscribe `std_msgs.msg.UInt8MultiArray` with:
 - a queue depth of 5.
 
 Best effort is appropriate because predsync already handles loss and does not
-benefit from ROS 2 retransmission. Each datagram-sized message contains exactly
-one predsync frame.
+benefit from ROS 2 retransmission. Each message contains exactly one predsync
+frame; `Decoder::feed` is never asked to find boundaries inside a stream.
 
 If you have several publishers, create one decoder per publisher topic or
 include a sender identity in your own message wrapper. The message ID in a

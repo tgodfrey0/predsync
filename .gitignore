@@ -1,5 +1,6 @@
 /target/
 /tests/fuzz/target/
+/examples/ros2/target/
 /tests/fuzz/artifacts/
 /.pixi/
 __pycache__/

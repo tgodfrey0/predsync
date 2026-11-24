@@ -22,7 +22,7 @@ receiver recover without a back channel.
 
 ## Documentation
 
-Published documentation is available at <https://predsync.tgodfrey.com/>.
+Published documentation starts at <https://predsync.tgodfrey.com/book/index.html>.
 
 - [Library guide and protocol reference](https://predsync.tgodfrey.com/book/index.html)
 - [Rust API](https://predsync.tgodfrey.com/api/rust/index.html)
@@ -116,7 +116,7 @@ The equivalent direct commands use
 | Generated typed Rust wrappers | [`examples/generated_example`](examples/generated_example/README.md) (see also the [book chapter](docs/book/src/examples/generated.md)) |
 | UDP datagrams | [`examples/udp`](examples/udp/README.md) |
 | Serial byte stream with COBS | [`examples/serial_cobs`](examples/serial_cobs/README.md) |
-| ROS 2 `rclpy` nodes | [`examples/ros2`](examples/ros2/README.md) |
+| ROS 2 `r2r` nodes | [`examples/ros2`](examples/ros2/README.md) |
 | C ABI quickstart | [`examples/c/quickstart.c`](examples/c/quickstart.c) |
 
 ## Development

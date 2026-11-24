@@ -220,9 +220,33 @@ the first-party Pages actions. Jenkins stays the verification gate; no deploy
 secret is stored in GitHub or Jenkins.
 
 Decision: canonical URLs are now `https://github.com/tgodfrey0/predsync` and
-`https://predsync.tgodfrey.com/`. They appear in Cargo workspace metadata, the
-five crate manifests, Python `[project.urls]`, the README and the public
-development guide. Actual crates.io and PyPI publishing is deferred, and the set
-of crates to publish is still under evaluation. Publishing all five crates would
-first require removing the `predsync-core` dev-dependency on
-`predsync-compiler`, which otherwise forms an unpublishable cycle.
+`https://predsync.tgodfrey.com/book/index.html`. They appear in Cargo workspace
+metadata, the five crate manifests, Python `[project.urls]`, the README and the
+public development guide.
+
+Decision: the generated site root is a static HTML redirect to
+`https://predsync.tgodfrey.com/book/index.html`. The book stays under `/book/`
+because its generated links are relative to that prefix; moving it to the root
+would make its `api/index.html` chapter link collide with the generated `/api/`
+reference tree. The Rust API index links directly back to the book.
+
+Actual crates.io and PyPI publishing is deferred, and the set of crates to
+publish is still under evaluation. Publishing all five crates would first
+require removing the `predsync-core` dev-dependency on `predsync-compiler`,
+which otherwise forms an unpublishable cycle.
+
+## Post-M15: ROS 2 bindings (resolved)
+
+Decision: the ROS 2 example now uses `r2r` 0.9.7 Rust nodes instead of `rclpy`.
+This supersedes the M15 note that the codec helper was tested without Python ROS
+bindings. `r2r` generates message bindings from a sourced ROS 2 installation with
+plain `cargo build`, so the example no longer needs a setuptools project, a
+`package.xml`/colcon package or Python-version matching.
+
+Decision: `r2r` and `futures` are optional dependencies behind a `ros2` Cargo
+feature, and both binaries declare `required-features = ["ros2"]`. That keeps
+`pixi run check`, rustfmt and clippy independent of a ROS 2 installation and
+`libclang`; the ROS-free codec test remains in `pixi run examples`. A separate
+`pixi run examples-ros2-build` task compiles the talker and listener with
+`IDL_PACKAGE_FILTER=std_msgs` to avoid generating bindings for unrelated
+packages. The QoS settings stay best-effort, volatile and depth 5.

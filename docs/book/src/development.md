@@ -7,15 +7,16 @@ commands below run from the repository root through `pixi run`.
 
 | Task | Purpose |
 |---|---|
-| `fmt` / `fmt-fix` | Check or apply rustfmt to the workspace and fuzz crate. |
-| `clippy` | Lint every workspace target with `-D warnings`. |
+| `fmt` / `fmt-fix` | Check or apply rustfmt to the workspace, fuzz crate and standalone ROS 2 example. |
+| `clippy` | Lint every workspace target and the ROS 2 codec example with `-D warnings`. |
 | `test` / `tests` | Run the full Rust workspace test suite. |
 | `build` | Build all workspace crates. |
 | `docs` | Build the book, API references and site, run doctests and check local links. |
 | `schema-check` | Validate schema sets and print the message-ID table. |
 | `schema-build` | Generate a Rust wrapper module from schema sets without a `build.rs`. |
 | `rust-targets` | Install the pinned embedded std targets into the pixi Rust sysroot. |
-| `examples` | Build and run all deterministic example self-tests. |
+| `examples` | Build and run all deterministic example self-tests, including the ROS 2 codec. |
+| `examples-ros2-build` | Build the `r2r` nodes; requires a sourced ROS 2 installation. |
 | `check` | Every local check, including docs and examples. |
 | `ci` | `check` plus the 60-second fuzz stage. |
 
@@ -57,7 +58,8 @@ nightly-only stage.
 
 On every push to `main`, the documentation workflow runs `pixi run docs` and
 publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
-GitHub Pages.
+GitHub Pages. The site root redirects to
+<https://predsync.tgodfrey.com/book/index.html>.
 
 ## Release metadata
 

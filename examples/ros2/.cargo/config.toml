@@ -1,0 +1,4 @@
+# r2r generates bindings for every sourced ROS 2 package by default. The
+# example only needs std_msgs, so keep build times short and reproducible.
+[env]
+IDL_PACKAGE_FILTER = { value = "std_msgs" }

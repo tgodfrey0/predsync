@@ -20,7 +20,10 @@ Versioning.
   `pixi run docs` before upload so the published site is rebuilt and checked.
 - Canonical project URLs are recorded in Cargo and Python package metadata:
   source at <https://github.com/tgodfrey0/predsync> and documentation at
-  <https://predsync.tgodfrey.com/>.
+  <https://predsync.tgodfrey.com/book/index.html>.
+- The ROS 2 example is now a standalone `r2r` Rust crate with talker and
+  listener binaries. The ROS-free codec remains in the default test set, and
+  `pixi run examples-ros2-build` compiles the nodes once ROS 2 is sourced.
 
 ### Changed
 
@@ -38,6 +41,8 @@ Versioning.
   `Telemetry` message.
 - README documentation links now point at the published site instead of the
   source Markdown files.
+- The published site root redirects to the mdBook at
+  <https://predsync.tgodfrey.com/book/index.html>.
 
 ## [0.1.0] - 2026-11-24
 
