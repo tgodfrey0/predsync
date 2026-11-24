@@ -169,8 +169,13 @@ cmd = "cargo build --manifest-path examples/ros2/Cargo.toml --release --features
 env = { IDL_PACKAGE_FILTER = "std_msgs" }
 description = "Build the r2r talker and listener with a sourced ROS 2 installation"
 
+[tasks.examples-python]
+depends-on = ["python-build"]
+cmd = "python examples/python/telemetry_udp.py self-test"
+description = "Run the Python UDP example's deterministic lossy self-test"
+
 [tasks.examples]
-depends-on = ["examples-build", "examples-rust", "examples-ros2", "serial-cobs-embedded-build"]
+depends-on = ["examples-build", "examples-rust", "examples-ros2", "examples-python", "serial-cobs-embedded-build"]
 description = "Run every example build and deterministic self-test"
 
 [tasks.docs-book]

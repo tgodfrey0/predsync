@@ -4,8 +4,13 @@
 //! one encoder or decoder and can be tested without a sourced ROS 2 install.
 
 use predsync_compiler::parse_schema;
-use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, schema::SchemaSet};
+use predsync_core::{
+    Decoder, DecoderConfig, EncodeInfo, Encoder, EncoderConfig, schema::SchemaSet,
+};
 use predsync_generated_example::demo::telemetry::{Mode, Telemetry};
+
+#[path = "../../common/stats.rs"]
+pub mod stats;
 
 /// Topic carrying one predsync frame per `UInt8MultiArray` message.
 pub const TOPIC: &str = "predsync_frames";
@@ -43,8 +48,11 @@ pub fn sample(index: u64) -> Telemetry {
     }
 }
 
-/// Encode one frame at a fixed tick interval.
-pub fn encode_frame(encoder: &mut Encoder<'_>, index: u64) -> Result<Vec<u8>, String> {
+/// Encode one frame at a fixed tick interval, with commit statistics.
+pub fn encode_frame_with_info(
+    encoder: &mut Encoder<'_>,
+    index: u64,
+) -> Result<(Vec<u8>, EncodeInfo), String> {
     let values = sample(index).to_values();
     let plan = encoder
         .plan(&values, index * TICK_NS)
@@ -54,7 +62,18 @@ pub fn encode_frame(encoder: &mut Encoder<'_>, index: u64) -> Result<Vec<u8>, St
         .commit(plan, &mut frame)
         .map_err(|error| format!("{error:?}"))?;
     frame.truncate(info.len);
-    Ok(frame)
+    Ok((frame, info))
+}
+
+/// Encode one frame at a fixed tick interval.
+pub fn encode_frame(encoder: &mut Encoder<'_>, index: u64) -> Result<Vec<u8>, String> {
+    Ok(encode_frame_with_info(encoder, index)?.0)
+}
+
+/// Frame length when a fresh encoder sends every true value at this tick.
+pub fn full_value_frame_len(set: &SchemaSet, index: u64) -> Result<usize, String> {
+    let mut encoder = make_encoder(set)?;
+    Ok(encode_frame(&mut encoder, index)?.len())
 }
 
 /// Decode exactly one complete frame, dropping rejected frames.

@@ -21,6 +21,7 @@
 - [Examples](examples/index.md)
   - [Generated wrappers](examples/generated.md)
   - [UDP](examples/udp.md)
+  - [Python UDP](examples/python.md)
   - [Serial and COBS](examples/serial-cobs.md)
   - [ROS 2](examples/ros2.md)
   - [C quickstart](examples/c-quickstart.md)

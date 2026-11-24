@@ -6,7 +6,10 @@
 use std::{net::UdpSocket, time::Duration};
 
 use predsync_compiler::parse_schema;
-use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
+use predsync_core::{Decoder, DecoderConfig, EncodeInfo, Encoder, EncoderConfig, Slot, Value};
+
+#[path = "../../common/stats.rs"]
+pub mod stats;
 
 /// The schema used by both sides of the example.
 pub const SCHEMA: &str = include_str!("../../generated_example/schema/telemetry.yaml");
@@ -40,12 +43,12 @@ pub fn sample_values() -> Vec<Value> {
     ]
 }
 
-/// Encode one frame for the example schema and signal.
-pub fn encode_frame(
+/// Encode one frame for the example schema and signal, with commit statistics.
+pub fn encode_frame_with_info(
     encoder: &mut Encoder<'_>,
     tick: u64,
     values: &[Value],
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, EncodeInfo), String> {
     let plan = encoder
         .plan(values, tick * 1_000_000)
         .map_err(|e| format!("{e:?}"))?;
@@ -54,7 +57,16 @@ pub fn encode_frame(
         .commit(plan, &mut frame)
         .map_err(|e| format!("{e:?}"))?;
     frame.truncate(info.len);
-    Ok(frame)
+    Ok((frame, info))
+}
+
+/// Encode one frame for the example schema and signal.
+pub fn encode_frame(
+    encoder: &mut Encoder<'_>,
+    tick: u64,
+    values: &[Value],
+) -> Result<Vec<u8>, String> {
+    Ok(encode_frame_with_info(encoder, tick, values)?.0)
 }
 
 /// Run a deterministic loopback exchange and return one record per frame.
@@ -101,18 +113,37 @@ pub fn run_loopback_self_test(frames: usize) -> Result<Vec<RoundTrip>, String> {
 }
 
 /// Send the deterministic example sequence to a UDP address.
+///
+/// A baseline fresh encoder measures the cost of sending every true value in
+/// every frame. Ctrl-C stops the loop and still prints the summary.
 pub fn send_frames(address: &str, frames: usize) -> Result<(), String> {
     let set = parse_schema(SCHEMA).map_err(|e| format!("{e:?}"))?.set;
     let mut encoder =
         Encoder::new(&set, 0, EncoderConfig::default()).map_err(|e| format!("{e:?}"))?;
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("{e:?}"))?;
     let values = sample_values();
+    let baseline_len = |tick: u64| -> Result<usize, String> {
+        let mut baseline =
+            Encoder::new(&set, 0, EncoderConfig::default()).map_err(|e| format!("{e:?}"))?;
+        Ok(encode_frame(&mut baseline, tick, &values)?.len())
+    };
+    let mut recorded = stats::EncodeStats::new();
+
+    stats::interrupt::install();
     for tick in 0..frames as u64 {
-        let frame = encode_frame(&mut encoder, tick, &values)?;
+        if stats::interrupt::received() {
+            break;
+        }
+        let (frame, info) = encode_frame_with_info(&mut encoder, tick, &values)?;
         socket
             .send_to(&frame, address)
             .map_err(|e| format!("{e:?}"))?;
+        recorded.record(info.n_predicted, frame.len(), baseline_len(tick)?);
     }
+    if stats::interrupt::received() {
+        println!("\nInterrupted after {} frames.", recorded.frames());
+    }
+    recorded.report();
     Ok(())
 }
 

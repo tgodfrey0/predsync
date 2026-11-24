@@ -94,6 +94,10 @@ for tick in range(3):
     assert Telemetry.from_values(decoder.feed(frame).values()) == sample
 ```
 
+For a runnable host with a lossy-link self-test, real UDP loopback and Ctrl-C
+statistics on predicted fields and byte savings, see
+[`examples/python`](examples/python/README.md).
+
 ## C and command line
 
 The C ABI is documented in [the C API guide](docs/book/src/api/c.md), with a
@@ -115,9 +119,14 @@ The equivalent direct commands use
 |---|---|
 | Generated typed Rust wrappers | [`examples/generated_example`](examples/generated_example/README.md) (see also the [book chapter](docs/book/src/examples/generated.md)) |
 | UDP datagrams | [`examples/udp`](examples/udp/README.md) |
+| Python UDP host | [`examples/python`](examples/python/README.md) |
 | Serial byte stream with COBS | [`examples/serial_cobs`](examples/serial_cobs/README.md) |
 | ROS 2 `r2r` nodes | [`examples/ros2`](examples/ros2/README.md) |
 | C ABI quickstart | [`examples/c/quickstart.c`](examples/c/quickstart.c) |
+
+The long-running senders (UDP, Python UDP, serial/COBS and the ROS 2 talker)
+print Ctrl-C summaries with predicted fields, byte savings, percentage size
+reduction and message sizes.
 
 ## Development
 

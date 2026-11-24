@@ -24,6 +24,14 @@ telemetry sequence, sends each frame as one datagram, feeds it to a fresh
 decoder and asserts the decoded values. It needs no external network and is the
 mode run by `pixi run examples`.
 
+`send` installs a SIGINT handler so Ctrl-C stops the loop and prints an encode
+summary. The same summary is printed when the requested frame count finishes.
+It reports median, mean and a 95% bootstrap confidence interval for predicted
+fields per frame, byte savings and percentage size reduction. A maximum/mean
+message-size line precedes the overall figure. The baseline is a fresh encoder
+at the same tick, so the savings are the cost of sending every true value every
+time.
+
 Notes for real deployments:
 
 - Use one `Decoder` per remote sender; a UDP socket may receive from many peers.

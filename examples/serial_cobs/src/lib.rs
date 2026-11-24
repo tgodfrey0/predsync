@@ -12,6 +12,10 @@ extern crate std;
 
 mod cobs;
 
+#[cfg(feature = "host")]
+#[path = "../../common/stats.rs"]
+pub mod stats;
+
 pub use cobs::{decode_into, encode_into, max_encoded_len};
 
 /// Maximum framed size used by [`bridge`].
@@ -138,18 +142,38 @@ pub mod host {
     }
 
     /// Send the deterministic example sequence to a serial port.
+    ///
+    /// A fresh baseline encoder measures the cost of sending every true value
+    /// in every frame. Ctrl-C stops the loop and still prints the summary.
     pub fn send_port(path: &str, baud: u32, frames: usize) -> Result<(), String> {
         configure_port(path, baud)?;
         let set = parse_schema(SCHEMA).map_err(|e| format!("{e:?}"))?.set;
         let mut encoder =
             Encoder::new(&set, 0, EncoderConfig::default()).map_err(|e| format!("{e:?}"))?;
         let values = sample_values();
+        let baseline_len = |tick: u64| -> Result<usize, String> {
+            let mut baseline =
+                Encoder::new(&set, 0, EncoderConfig::default()).map_err(|e| format!("{e:?}"))?;
+            let plan = baseline
+                .plan(&values, tick * 1_000_000)
+                .map_err(|e| format!("{e:?}"))?;
+            let mut buffer = vec![0u8; plan.len];
+            let info = baseline
+                .commit(plan, &mut buffer)
+                .map_err(|e| format!("{e:?}"))?;
+            Ok(info.len)
+        };
         let mut port = OpenOptions::new()
             .write(true)
             .open(path)
             .map_err(|e| format!("cannot open {path}: {e}"))?;
+        let mut recorded = crate::stats::EncodeStats::new();
 
+        crate::stats::interrupt::install();
         for tick in 0..frames as u64 {
+            if crate::stats::interrupt::received() {
+                break;
+            }
             let plan = encoder
                 .plan(&values, tick * 1_000_000)
                 .map_err(|e| format!("{e:?}"))?;
@@ -161,7 +185,12 @@ pub mod host {
             let framed_len = encode_into(&frame[..info.len], &mut framed).ok_or("COBS capacity")?;
             port.write_all(&framed[..framed_len])
                 .map_err(|e| format!("{e:?}"))?;
+            recorded.record(info.n_predicted, info.len, baseline_len(tick)?);
         }
+        if crate::stats::interrupt::received() {
+            std::println!("\nInterrupted after {} frames.", recorded.frames());
+        }
+        recorded.report();
         port.flush().map_err(|e| e.to_string())
     }
 

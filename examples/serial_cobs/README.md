@@ -23,5 +23,13 @@ cargo build -p predsync-serial-cobs-example --no-default-features --lib \
   --target thumbv7em-none-eabihf
 ```
 
+`send` prints an encode summary when the frame count finishes or Ctrl-C stops
+the loop. It reports median, mean and a 95% confidence interval for predicted
+fields per frame, byte savings and percentage size reduction. A maximum/mean
+message-size line precedes the overall figure. Savings are measured on predsync
+frame bytes before COBS framing; the baseline is a fresh encoder sending every
+true value at the same tick. The CI uses a seeded bootstrap, so repeated runs
+are comparable.
+
 Framing is a host responsibility; `Decoder::feed` expects exactly one complete
 predsync frame.

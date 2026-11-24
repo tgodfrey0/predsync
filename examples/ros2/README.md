@@ -23,6 +23,13 @@ cargo run --manifest-path examples/ros2/Cargo.toml --features ros2 --bin listene
 and by the pixi build task, so `r2r` only generates bindings for the message
 package used here.
 
+The talker prints an encode summary when Ctrl-C stops it. It reports median,
+mean and a 95% confidence interval for predicted fields per frame, byte savings
+and percentage size reduction. A maximum/mean message-size line precedes the
+overall figure. The baseline is a fresh encoder for the same tick, i.e. the cost
+of sending every true value in every frame. The CI uses a seeded bootstrap, so
+repeated runs are comparable.
+
 The codec library (`src/lib.rs`) is independent of ROS 2 and is tested with:
 
 ```sh

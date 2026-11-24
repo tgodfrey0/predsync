@@ -34,6 +34,12 @@ Best effort is appropriate because predsync already handles loss and does not
 benefit from ROS 2 retransmission. Each message contains exactly one predsync
 frame; `Decoder::feed` is never asked to find boundaries inside a stream.
 
+The talker stops on Ctrl-C and prints median, mean and a 95% bootstrap
+confidence interval for predicted fields per frame, byte savings and percentage
+size reduction. A maximum/mean message-size line precedes the overall figure.
+The baseline is a fresh encoder at the same tick, i.e. the cost of sending every
+true value every time.
+
 If you have several publishers, create one decoder per publisher topic or
 include a sender identity in your own message wrapper. The message ID in a
 predsync frame identifies a message type, not a sender.
