@@ -20,6 +20,11 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 
+[project.urls]
+Homepage = "https://predsync.tgodfrey.com/"
+Documentation = "https://predsync.tgodfrey.com/api/python/index.html"
+Source = "https://github.com/tgodfrey0/predsync"
+
 [tool.maturin]
 features = ["pyo3/extension-module"]
 module-name = "predsync.predsync"

@@ -15,6 +15,12 @@ Versioning.
   lists them.
 - `pixi run rust-targets` installs the pinned Rust 1.100.0 embedded standard
   libraries into the pixi sysroot, so CI no longer needs `rustup`.
+- A GitHub Actions workflow publishes the generated documentation site to
+  <https://predsync.tgodfrey.com/> on every push to `main`. It runs
+  `pixi run docs` before upload so the published site is rebuilt and checked.
+- Canonical project URLs are recorded in Cargo and Python package metadata:
+  source at <https://github.com/tgodfrey0/predsync> and documentation at
+  <https://predsync.tgodfrey.com/>.
 
 ### Changed
 
@@ -30,6 +36,8 @@ Versioning.
   `pixi.toml`. Public docs no longer discuss superseded schema spellings, and
   the Python demos load a checked-in schema file and use the same four-field
   `Telemetry` message.
+- README documentation links now point at the published site instead of the
+  source Markdown files.
 
 ## [0.1.0] - 2026-11-24
 

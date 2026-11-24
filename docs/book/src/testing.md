@@ -7,7 +7,7 @@ replay the same scenarios.
 ## One command
 
 ```sh
-pixi run check     # every local check that is green at this milestone
+pixi run check     # run every local check
 pixi run ci        # check plus the 60-second fuzz stage
 ```
 

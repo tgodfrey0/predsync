@@ -200,3 +200,29 @@ changes instead of silently using stale files. `LD_LIBRARY_PATH` includes both
 jammy debs install shared libraries under both prefixes. An `ldd` preflight
 reports all unresolved sonames before launching QEMU. Common libraries are not
 vendored; if a future agent lacks one, add its pinned deb to the bundle.
+
+## Post-M15: documentation hosting (resolved)
+
+Decision: publish the generated `docs/site/` to GitHub Pages at
+`predsync.tgodfrey.com`, not Cloudflare Pages. The `tgodfrey.com` zone is managed
+in Cloudflare, so DNS is a DNS-only CNAME from `predsync` to
+`tgodfrey0.github.io`; GitHub issues and renews the certificate. Proxying Pages
+through Cloudflare was rejected because a Cloudflare origin certificate cannot be
+installed on GitHub Pages. Cloudflare Pages itself was rejected because Wrangler
+still has no OIDC exchange, so a long-lived Pages:Edit token would be needed for
+a static documentation site.
+
+Decision: the publication workflow runs `pixi run docs` itself rather than
+uploading prebuilt output. It pins pixi 0.84.2 through `prefix-dev/setup-pixi`
+with `frozen: true`, rebuilds the book and all API references, runs doctests and
+the offline link check, writes a `CNAME` file into `docs/site/`, and deploys with
+the first-party Pages actions. Jenkins stays the verification gate; no deploy
+secret is stored in GitHub or Jenkins.
+
+Decision: canonical URLs are now `https://github.com/tgodfrey0/predsync` and
+`https://predsync.tgodfrey.com/`. They appear in Cargo workspace metadata, the
+five crate manifests, Python `[project.urls]`, the README and the public
+development guide. Actual crates.io and PyPI publishing is deferred, and the set
+of crates to publish is still under evaluation. Publishing all five crates would
+first require removing the `predsync-core` dev-dependency on
+`predsync-compiler`, which otherwise forms an unpublishable cycle.

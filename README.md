@@ -22,15 +22,17 @@ receiver recover without a back channel.
 
 ## Documentation
 
-- [Library guide and protocol reference](docs/book/src/index.md)
-- [Rust API guide](docs/book/src/api/rust.md)
-- [Python API guide](docs/book/src/api/python.md)
-- [C API guide](docs/book/src/api/c.md)
-- [Guarantees and measured costs](docs/book/src/guarantees.md)
-- [Testing](docs/book/src/testing.md)
+Published documentation is available at <https://predsync.tgodfrey.com/>.
 
-Generated documentation can be built with `pixi run docs` and written to
-`docs/site/`.
+- [Library guide and protocol reference](https://predsync.tgodfrey.com/book/index.html)
+- [Rust API](https://predsync.tgodfrey.com/api/rust/index.html)
+- [Python API](https://predsync.tgodfrey.com/api/python/index.html)
+- [C ABI](https://predsync.tgodfrey.com/api/c/html/index.html)
+- [Guarantees and measured costs](https://predsync.tgodfrey.com/book/guarantees.html)
+- [Testing](https://predsync.tgodfrey.com/book/testing.html)
+
+Generated documentation can be built locally with `pixi run docs` and written
+to `docs/site/`.
 
 ## Rust quickstart
 

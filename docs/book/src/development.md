@@ -16,7 +16,7 @@ commands below run from the repository root through `pixi run`.
 | `schema-build` | Generate a Rust wrapper module from schema sets without a `build.rs`. |
 | `rust-targets` | Install the pinned embedded std targets into the pixi Rust sysroot. |
 | `examples` | Build and run all deterministic example self-tests. |
-| `check` | Every local check that is green at this milestone, including docs and examples. |
+| `check` | Every local check, including docs and examples. |
 | `ci` | `check` plus the 60-second fuzz stage. |
 
 Specialised tasks cover golden vectors, the Python reference model, C ABI,
@@ -52,18 +52,19 @@ Jenkins job.
    generated site.
 
 All generated documentation is gitignored. Link checking is local: a docs build
-never requires network access. External URL checks are deferred until canonical
-project URLs exist and can be added as a nightly-only stage.
+never requires network access. External URL checks are deferred to a
+nightly-only stage.
+
+On every push to `main`, the documentation workflow runs `pixi run docs` and
+publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
+GitHub Pages.
 
 ## Release metadata
 
 The root `README.md`, `LICENSE` and `CHANGELOG.md` are the public release
-front door. Cargo and Python packaging metadata declare MIT licensing and a
-short description. There is no canonical repository URL yet, so metadata does
-not invent one.
-
-`CITATION.cff` is intentionally not part of this release; that omission is
-recorded in `QUESTIONS.md`.
+front door. Cargo and Python packaging metadata declare MIT licensing, a short
+description and the canonical URLs for the source repository and documentation
+site.
 
 ## Publishing dry runs
 

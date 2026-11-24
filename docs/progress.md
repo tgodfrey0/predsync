@@ -208,3 +208,21 @@
   `/usr/lib` cache directories to `LD_LIBRARY_PATH`, and runs an `ldd` preflight
   before launching QEMU. No public docs changed; common Ubuntu libraries remain
   supplied by the agent image.
+
+## Post-M15. Documentation hosting (done)
+
+- Added `.github/workflows/docs.yml`. On every push to `main` it pins pixi 0.84.2
+  with `prefix-dev/setup-pixi` and `frozen: true`, runs `pixi run docs` to rebuild
+  the book and all API references plus doctests and offline link checks, writes
+  the Pages `CNAME`, and deploys `docs/site/` with the first-party Pages actions.
+  Actions are pinned to commit SHAs with version comments.
+- GitHub Pages serves `https://predsync.tgodfrey.com/`; the Cloudflare DNS record
+  must be a DNS-only CNAME from `predsync` to `tgodfrey0.github.io`. No Cloudflare
+  API token is used. Jenkins remains the verification gate.
+- Canonical URLs were added to Cargo workspace and crate metadata, Python
+  `[project.urls]`, README links and the public development guide. Public docs
+  also dropped the remaining milestone wording and the private-file reference;
+  the `CITATION.cff` omission stays recorded only in private records.
+- Publishing is still deferred. crates.io scope is under evaluation; publishing
+  all five crates would require breaking the `predsync-core` to
+  `predsync-compiler` dev-dependency cycle first.
