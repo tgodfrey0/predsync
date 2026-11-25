@@ -58,11 +58,22 @@ nightly-only stage.
 
 On every push to `main`, the documentation workflow runs `pixi run docs` and
 publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
-GitHub Pages. The site root is a landing page with direct links to the book, the
+GitHub Pages. Cloudflare redirects the exact root path to
+<https://predsync.tgodfrey.com/book/index.html> with a 301. The generated root
+page also carries a client-side redirect and direct links to the
 [Rust API](https://predsync.tgodfrey.com/api/rust/index.html), the
 [Python API](https://predsync.tgodfrey.com/api/python/index.html) and the
-[C API](https://predsync.tgodfrey.com/api/c/html/index.html). The canonical
-documentation URL remains <https://predsync.tgodfrey.com/book/index.html>.
+[C API](https://predsync.tgodfrey.com/api/c/html/index.html) as a fallback. The
+canonical documentation URL remains the book.
+
+The Cloudflare rule is configured outside the generated site. With
+`CLOUDFLARE_API_TOKEN` (*Zone > Single Redirect > Edit*) and `CLOUDFLARE_ZONE_ID`
+set, run `pixi run docs-cloudflare-redirect` to create or update it. The rule
+matches `http.host eq "predsync.tgodfrey.com" and http.request.uri.path eq "/"`,
+then redirects to `https://predsync.tgodfrey.com/book/index.html` with status
+301 and query strings not preserved. Matching only `/` avoids a loop with the
+book and API paths. The equivalent dashboard rule is a *Redirect Rule* with the
+same expression and target.
 
 ## Release metadata
 

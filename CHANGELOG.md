@@ -18,6 +18,9 @@ Versioning.
 - A GitHub Actions workflow publishes the generated documentation site to
   <https://predsync.tgodfrey.com/> on every push to `main`. It runs
   `pixi run docs` before upload so the published site is rebuilt and checked.
+- `pixi run docs-cloudflare-redirect` creates or updates the Cloudflare 301 from
+  the site root to the book. The generated root page carries a client-side
+  redirect fallback.
 - Canonical project URLs are recorded in Cargo and Python package metadata:
   source at <https://github.com/tgodfrey0/predsync> and documentation at
   <https://predsync.tgodfrey.com/book/index.html>.
@@ -41,9 +44,11 @@ Versioning.
   `Telemetry` message.
 - README documentation links now point at the published site instead of the
   source Markdown files.
-- The published site root is a landing page with direct links to the mdBook and
-  the generated rustdoc, pdoc and Doxygen references. The canonical
-  documentation URL remains <https://predsync.tgodfrey.com/book/index.html>.
+- The published site root redirects to the mdBook at
+  <https://predsync.tgodfrey.com/book/index.html>. Cloudflare issues a 301 for
+  the exact root path, and the generated page carries a client-side redirect
+  fallback plus direct links to the generated API references. The canonical
+  documentation URL remains the book.
 - Guarantee documentation now labels the gap-rule table as a counterfactual
   estimate rather than observed bandwidth.
 

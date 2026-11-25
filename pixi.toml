@@ -203,7 +203,11 @@ description = "Build C ABI documentation from the generated header"
 [tasks.docs-site]
 depends-on = ["docs-book", "docs-rust", "docs-python", "docs-c"]
 cmd = "python tools/build_docs_site.py"
-description = "Assemble docs/site with a landing page and all API references"
+description = "Assemble docs/site with a book redirect fallback and all API references"
+
+[tasks.docs-cloudflare-redirect]
+cmd = "python tools/configure_cloudflare_redirect.py"
+description = "Create or update the Cloudflare 301 from the docs root to the book"
 
 [tasks.docs-links]
 depends-on = ["docs-site"]

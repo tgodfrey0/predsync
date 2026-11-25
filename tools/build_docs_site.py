@@ -3,10 +3,11 @@
 
 The individual documentation tasks build into their own directories. This
 script copies the mdBook and rustdoc output into the site, leaving pdoc and
-Doxygen output where those tools wrote it, and writes a root landing page that
-links to the book and each generated API reference. Recent rustdoc versions do
-not emit a workspace index for ``cargo doc --workspace``, so this script also
-writes a crate index for the Rust reference.
+Doxygen output where those tools wrote it, and writes a root redirect page that
+sends browsers to the book while keeping direct links as a fallback. Cloudflare
+provides the HTTP 301 for the same path. Recent rustdoc versions do not emit a
+workspace index for ``cargo doc --workspace``, so this script also writes a
+crate index for the Rust reference.
 """
 
 from __future__ import annotations
@@ -66,7 +67,9 @@ INDEX = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="0; url=book/index.html">
   <link rel="canonical" href="{book_url}">
+  <script>location.replace("book/index.html");</script>
   <title>predsync documentation</title>
   <style>
     body { font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 48rem; line-height: 1.5; }
