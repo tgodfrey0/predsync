@@ -27,7 +27,7 @@ The individual tasks are documented in [Development and release](development.md)
 | Python bindings | `pixi run python-tests` | PyO3 extension replays vectors and round-trips generated classes. |
 | Embedded | `pixi run embedded-build`, `pixi run no-alloc-entry-tests`, `pixi run no-alloc-stack-usage` | True no-alloc thumb build, zero steady-state allocations, recorded stack usage. |
 | Determinism | `pixi run qemu-determinism` | Host and Cortex-M4 hashes agree. |
-| Fuzzing | `pixi run fuzz`, `pixi run fuzz-acceptance` | 60-second gate and nightly 30-minute acceptance run. |
+| Fuzzing | `pixi run fuzz`, `pixi run fuzz-acceptance` | 60-second gate and 30-minute acceptance run on the 12-hour timer. |
 | Examples | `pixi run examples` | UDP, serial/COBS and ROS 2 codec self-tests pass. |
 | Docs | `pixi run docs` | Book, rustdoc, pdoc, Doxygen, site assembly and local link checks pass. |
 

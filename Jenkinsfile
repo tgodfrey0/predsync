@@ -14,16 +14,74 @@ def pixiRun(String task) {
     """
 }
 
+/**
+ * Extract the repository name from a GitHub HTTPS or SSH remote URL.
+ */
+def githubRepoFromUrl(String url) {
+    if (!url) {
+        return null
+    }
+    def matcher = url =~ /(?:github\.com[:\/])[^\/]+\/([^\/]+?)(?:\.git)?\/?$/
+    return matcher.find() ? matcher.group(1) : null
+}
+
+/**
+ * Publish a commit status for the GitHub build that triggered this run.
+ * The guard keeps timer/manual builds without SCM information quiet.
+ */
+def notifyGithub(String status, String description) {
+    if (!env.TARGET_SHA || !env.GH_REPO) {
+        return
+    }
+    githubNotify(
+        credentialsId: 'tgodfrey0-jenkins-pat',
+        account: 'tgodfrey0',
+        repo: env.GH_REPO,
+        sha: env.TARGET_SHA,
+        context: 'jenkins/pixi-ci',
+        status: status,
+        description: description
+    )
+}
+
+/** Status reporting must never turn a green build red. */
+def notifyGithubSafe(String status, String description) {
+    try {
+        notifyGithub(status, description)
+    } catch (Exception e) {
+        echo "GitHub status notification (${status}) failed: ${e}"
+    }
+}
+
+/** Derive the target commit/repo from SCM and mark the check as running. */
+def initGithubStatus() {
+    if (!env.TARGET_SHA && env.GIT_COMMIT) {
+        env.TARGET_SHA = env.GIT_COMMIT
+    }
+    if (!env.GH_REPO) {
+        def repo = githubRepoFromUrl(env.GIT_URL)
+        if (repo) {
+            env.GH_REPO = repo
+        }
+    }
+    notifyGithubSafe('PENDING', 'Jenkins pixi-ci started')
+}
+
 pipeline {
     agent any
 
     triggers {
-        cron('H 3 * * *')
+        // Drives the long-running fuzz-acceptance, differential-full and
+        // publish-dry-run stages; GitHub webhooks drive every other build.
+        cron('H */12 * * *')
     }
 
     stages {
         stage('bootstrap') {
             steps {
+                script {
+                    initGithubStatus()
+                }
                 sh '''
                     set -eu
                     command -v curl >/dev/null 2>&1 || {
@@ -154,6 +212,24 @@ pipeline {
             steps {
                 pixiRun 'python-tests'
             }
+        }
+    }
+
+    post {
+        success {
+            notifyGithubSafe('SUCCESS', 'Jenkins pixi-ci passed')
+        }
+        unstable {
+            notifyGithubSafe('ERROR', 'Jenkins pixi-ci unstable')
+        }
+        failure {
+            notifyGithubSafe('FAILURE', 'Jenkins pixi-ci failed')
+        }
+        aborted {
+            notifyGithubSafe('ERROR', 'Jenkins pixi-ci aborted')
+        }
+        notBuilt {
+            notifyGithubSafe('ERROR', 'Jenkins pixi-ci not built')
         }
     }
 }

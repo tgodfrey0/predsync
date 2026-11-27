@@ -53,8 +53,8 @@ Jenkins job.
    generated site.
 
 All generated documentation is gitignored. Link checking is local: a docs build
-never requires network access. External URL checks are deferred to a
-nightly-only stage.
+never requires network access. External URL checks are deferred to a stage on
+the 12-hour timer.
 
 On every push to `main`, the documentation workflow runs `pixi run docs` and
 publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
@@ -96,14 +96,14 @@ The dry-run tool:
 - never uploads anything and never writes outside `target/` or the temporary
   directory.
 
-The Jenkins `publish-dry-run` stage runs on the nightly timer, alongside the
+The Jenkins `publish-dry-run` stage runs on the 12-hour timer, alongside the
 long fuzz acceptance and full differential stages. Actual publishing is a
 separate manual step.
 
 ## Before tagging a release
 
 1. Run `pixi run ci` and confirm the 60-second fuzz stage is clean.
-2. Run the nightly stages if the change affects the wire format or predictors.
+2. Run the timer-only stages if the change affects the wire format or predictors.
 3. Run `pixi run docs` and inspect `docs/site/index.html`.
 4. Confirm `CHANGELOG.md` names every user-visible change.
 5. Confirm generated files are current: `pixi run c-header-check`.
