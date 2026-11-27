@@ -9,6 +9,11 @@ Versioning.
 
 ### Added
 
+- A built-in `ewma` predictor for numeric fields, configured with
+  `predictor: { type: ewma, alpha: 0.2 }`. It returns a flat exponentially
+  weighted moving average after the first sample, requires no window, and is
+  supported by the schema compiler, generated wrappers, the Python reference
+  model and the documentation.
 - `predsync schema_build` (alias `schema-build`) generates a Rust wrapper module
   from one or more schema sets without a custom `build.rs`. The `schema-check`
   and `schema-build` pixi tasks wrap the two CLI commands, and `predsync help`

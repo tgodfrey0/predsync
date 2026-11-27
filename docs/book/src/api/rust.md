@@ -61,6 +61,16 @@ you do not need to inspect the plan. The output buffer must be at least
 `Encoder::with_registry` and `Decoder::with_registry` add runtime custom
 predictors; the registry is borrowed for the lifetime of the engine.
 
+## Predictors
+
+`predsync_core::predictor` exports `HoldLastPredictor`, `EwmaPredictor` and the
+`LinearPredictor`, `QuadraticPredictor` and `CubicPredictor` wrappers. All
+implement the `Predictor` trait (`update`, `predict`, `reset`, `state_hash`).
+`EwmaPredictor::new(alpha)` takes a finite `alpha` in `(0, 1]` and produces a
+flat smoothed forecast after the first sample; `alpha = 1` matches hold-last
+behaviour. See [Predictors and tolerance](../protocol/predictors.md) for the
+wire-level rules.
+
 ## Decoded output
 
 `Decoded` contains:
