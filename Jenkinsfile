@@ -26,6 +26,17 @@ def githubRepoFromUrl(String url) {
 }
 
 /**
+ * Extract the repository owner from a GitHub HTTPS or SSH remote URL.
+ */
+def githubOwnerFromUrl(String url) {
+    if (!url) {
+        return null
+    }
+    def matcher = url =~ /(?:github\.com[:\/])([^\/]+)\/[^\/]+?(?:\.git)?\/?$/
+    return matcher.find() ? matcher.group(1) : null
+}
+
+/**
  * Publish a commit status for the GitHub build that triggered this run.
  * The guard keeps timer/manual builds without SCM information quiet.
  */
@@ -35,7 +46,7 @@ def notifyGithub(String status, String description) {
     }
     githubNotify(
         credentialsId: 'tgodfrey0-jenkins-pat',
-        account: 'tgodfrey0',
+        account: env.GH_OWNER ?: 'tgodfrey0',
         repo: env.GH_REPO,
         sha: env.TARGET_SHA,
         context: 'jenkins/pixi-ci',
@@ -54,21 +65,23 @@ def notifyGithubSafe(String status, String description) {
 }
 
 /** Derive the target commit/repo from SCM and mark the check as running. */
-def initGithubStatus() {
-    if (!env.TARGET_SHA && env.GIT_COMMIT) {
-        env.TARGET_SHA = env.GIT_COMMIT
+def initGithubStatus(def scmVars) {
+    if (scmVars?.GIT_COMMIT) {
+        env.TARGET_SHA = scmVars.GIT_COMMIT
     }
-    if (!env.GH_REPO) {
-        def repo = githubRepoFromUrl(env.GIT_URL)
-        if (repo) {
-            env.GH_REPO = repo
-        }
-    }
+    def url = scmVars?.GIT_URL
+    env.GH_OWNER = githubOwnerFromUrl(url) ?: 'tgodfrey0'
+    env.GH_REPO = githubRepoFromUrl(url)
+    echo "GitHub status target: ${env.GH_OWNER}/${env.GH_REPO} @ ${env.TARGET_SHA}"
     notifyGithubSafe('PENDING', 'Jenkins pixi-ci started')
 }
 
 pipeline {
     agent any
+
+    options {
+        skipDefaultCheckout()
+    }
 
     triggers {
         // Drives the long-running fuzz-acceptance, differential-full and
@@ -80,7 +93,8 @@ pipeline {
         stage('bootstrap') {
             steps {
                 script {
-                    initGithubStatus()
+                    def scmVars = checkout scm
+                    initGithubStatus(scmVars)
                 }
                 sh '''
                     set -eu
