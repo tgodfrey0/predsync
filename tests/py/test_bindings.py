@@ -16,7 +16,7 @@ MESSAGE_IDS = ROOT / "tests/vectors/message_ids.json"
 class BindingTests(unittest.TestCase):
     def test_all_golden_vectors_replay(self):
         failures = run_all()
-        self.assertEqual(len(scenario_paths()), 21)
+        self.assertEqual(len(scenario_paths()), 22)
         self.assertEqual(failures, [], "\n".join(failures))
 
     def test_dict_roundtrip(self):

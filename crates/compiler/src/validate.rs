@@ -152,6 +152,19 @@ fn validate_predictor_and_tolerance(
     {
         return Err(SchemaError::MissingPredictorParam(String::from("window")));
     }
+    if let Some(predictor) = &field.predictor
+        && matches!(predictor.kind, PredictorKind::Ewma)
+    {
+        match predictor.alpha {
+            None => return Err(SchemaError::MissingPredictorParam(String::from("alpha"))),
+            Some(alpha) if !alpha.is_finite() || alpha <= 0.0 || alpha > 1.0 => {
+                return Err(SchemaError::Unsupported(
+                    "alpha must be finite and in (0, 1]".into(),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
 
     if let Some(predictor) = &field.predictor {
         if predictor.kind.needs_window() && predictor.window.is_none() {

@@ -16,8 +16,8 @@ use crate::{
     bits::write_bits,
     crc::crc16,
     predictor::{
-        CubicPredictor, HoldLastPredictor, LinearPredictor, OpaqueHoldLast, PredictorError,
-        QuadraticPredictor,
+        CubicPredictor, EwmaPredictor, HoldLastPredictor, LinearPredictor, OpaqueHoldLast,
+        PredictorError, QuadraticPredictor,
     },
     quant::{QuantSpec, deliver, truth_value},
     slot::{ScalarType as SlotScalar, Slot},
@@ -248,6 +248,7 @@ pub enum PredictorState {
     Linear(LinearPredictor),
     Quadratic(QuadraticPredictor),
     Cubic(CubicPredictor),
+    Ewma(EwmaPredictor),
     HoldLast(HoldLastPredictor),
     Opaque(OpaqueHoldLast),
     #[cfg(feature = "alloc")]
@@ -260,6 +261,7 @@ impl PredictorState {
             Self::Linear(predictor) => crate::predictor::Predictor::predict(predictor, t),
             Self::Quadratic(predictor) => crate::predictor::Predictor::predict(predictor, t),
             Self::Cubic(predictor) => crate::predictor::Predictor::predict(predictor, t),
+            Self::Ewma(predictor) => crate::predictor::Predictor::predict(predictor, t),
             Self::HoldLast(predictor) => crate::predictor::Predictor::predict(predictor, t),
             Self::Opaque(_) => None,
             #[cfg(feature = "alloc")]
@@ -290,6 +292,7 @@ impl PredictorState {
             Self::Linear(predictor) => crate::predictor::Predictor::update(predictor, t, x),
             Self::Quadratic(predictor) => crate::predictor::Predictor::update(predictor, t, x),
             Self::Cubic(predictor) => crate::predictor::Predictor::update(predictor, t, x),
+            Self::Ewma(predictor) => crate::predictor::Predictor::update(predictor, t, x),
             Self::HoldLast(predictor) => crate::predictor::Predictor::update(predictor, t, x),
             Self::Opaque(_) => Ok(()),
             #[cfg(feature = "alloc")]
@@ -309,6 +312,7 @@ impl PredictorState {
             Self::Linear(predictor) => crate::predictor::Predictor::reset(predictor),
             Self::Quadratic(predictor) => crate::predictor::Predictor::reset(predictor),
             Self::Cubic(predictor) => crate::predictor::Predictor::reset(predictor),
+            Self::Ewma(predictor) => crate::predictor::Predictor::reset(predictor),
             Self::HoldLast(predictor) => crate::predictor::Predictor::reset(predictor),
             Self::Opaque(predictor) => predictor.reset(),
             #[cfg(feature = "alloc")]
@@ -321,6 +325,7 @@ impl PredictorState {
             Self::Linear(predictor) => crate::predictor::Predictor::state_hash(predictor),
             Self::Quadratic(predictor) => crate::predictor::Predictor::state_hash(predictor),
             Self::Cubic(predictor) => crate::predictor::Predictor::state_hash(predictor),
+            Self::Ewma(predictor) => crate::predictor::Predictor::state_hash(predictor),
             Self::HoldLast(predictor) => crate::predictor::Predictor::state_hash(predictor),
             Self::Opaque(predictor) => predictor.state_hash(),
             #[cfg(feature = "alloc")]
@@ -421,12 +426,14 @@ fn borrowed_spec_to_owned(spec: &FieldRef<'_>) -> predsync_schema::FieldSchema {
             predsync_schema::ref_::PredictorKindRef::Linear => PredictorKind::Linear,
             predsync_schema::ref_::PredictorKindRef::Quadratic => PredictorKind::Quadratic,
             predsync_schema::ref_::PredictorKindRef::Cubic => PredictorKind::Cubic,
+            predsync_schema::ref_::PredictorKindRef::Ewma => PredictorKind::Ewma,
             predsync_schema::ref_::PredictorKindRef::HoldLast => PredictorKind::HoldLast,
             predsync_schema::ref_::PredictorKindRef::Custom(name) => {
                 PredictorKind::Custom(String::from(name))
             }
         },
         window: p.window,
+        alpha: p.alpha,
         params: Vec::new(),
         version: None,
     });
@@ -470,6 +477,15 @@ fn make_predictor(spec: &FieldRef<'_>, field: &FieldInfo) -> Result<PredictorSta
             Ok(PredictorState::Quadratic(QuadraticPredictor::new(window)))
         }
         PredictorKindRef::Cubic => Ok(PredictorState::Cubic(CubicPredictor::new(window))),
+        PredictorKindRef::Ewma => {
+            let alpha = predictor
+                .alpha
+                .ok_or_else(|| schema_error("ewma predictor requires alpha"))?;
+            if !alpha.is_finite() || alpha <= 0.0 || alpha > 1.0 {
+                return Err(schema_error("ewma alpha must be finite and in (0, 1]"));
+            }
+            Ok(PredictorState::Ewma(EwmaPredictor::new(alpha)))
+        }
         PredictorKindRef::HoldLast => Ok(PredictorState::HoldLast(HoldLastPredictor::new(window))),
         #[cfg(feature = "alloc")]
         PredictorKindRef::Custom(name) => Err(schema_error(&alloc::format!(
@@ -2046,6 +2062,70 @@ pub(crate) mod tests {
 
     fn make_encoder(set: &SchemaSet, cfg: EncoderConfig) -> Encoder<'_> {
         Encoder::new(set, 0, cfg).unwrap()
+    }
+
+    #[test]
+    fn borrowed_ewma_alpha_is_validated() {
+        use predsync_schema::{
+            ScalarType, ToleranceMode,
+            ref_::{
+                FieldRef, FieldTypeRef, MessageRef, PredictorKindRef, PredictorRef, RefList,
+                SchemaRef,
+            },
+        };
+
+        let error = |alpha| {
+            let fields = [FieldRef {
+                name: "x",
+                ty: FieldTypeRef::Scalar(ScalarType::F64),
+                quantise: None,
+                range: None,
+                predictor: Some(PredictorRef {
+                    kind: PredictorKindRef::Ewma,
+                    window: None,
+                    alpha,
+                }),
+                tolerance_abs: Some(1.0),
+                tolerance_rel: None,
+                tolerance_mode: ToleranceMode::All,
+                refresh: None,
+                reset: None,
+                max_len: None,
+            }];
+            let messages = [MessageRef {
+                name: "m",
+                id: 0,
+                sync: None,
+                fields: RefList::borrowed(&fields),
+            }];
+            let schema = SchemaRef {
+                messages: RefList::borrowed(&messages),
+            };
+            let storage: EncoderStorage<'_, PredictorState> = EncoderStorage {
+                fields: ManagedSlice::owned(vec![FieldInfo::default()]),
+                pred_indices: ManagedSlice::owned(vec![0]),
+                field_to_pred: ManagedSlice::owned(vec![Some(0)]),
+                predictors: ManagedSlice::owned(vec![None]),
+                predictor_fields: ManagedSlice::owned(vec![0]),
+                since_refresh: ManagedSlice::owned(vec![0]),
+                since_reset: ManagedSlice::owned(vec![0]),
+                opaque_words: ManagedSlice::owned(Vec::new()),
+                opaque_bytes: ManagedSlice::owned(Vec::new()),
+            };
+            Encoder::with_storage(&schema, 0, config(), None, storage)
+                .err()
+                .expect("expected invalid schema")
+        };
+        assert!(matches!(
+            error(None),
+            ConfigError::InvalidSchema(message) if message.contains("requires alpha")
+        ));
+        for alpha in [0.0, -0.5, 1.5, f64::NAN] {
+            assert!(matches!(
+                error(Some(alpha)),
+                ConfigError::InvalidSchema(message) if message.contains("in (0, 1]")
+            ));
+        }
     }
 
     pub(crate) fn enum_index(message: &MessageSchema, name: &str, value: &Json) -> u64 {

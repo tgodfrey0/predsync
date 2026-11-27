@@ -1,0 +1,10 @@
+{
+  "name": "ewma_one_matches_hold_last",
+  "kind": "ewma",
+  "alpha": 1.0,
+  "samples": [[0, 1.25], [5, -3.5]],
+  "queries": [
+    {"t": 6, "expect": -3.5},
+    {"t": 100, "expect": -3.5}
+  ]
+}

@@ -373,12 +373,13 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
             "predictor kind is spelled type, not kind".into(),
         ));
     }
-    reject_keys(mapping, &["type", "window", "params", "version"])?;
+    reject_keys(mapping, &["type", "window", "alpha", "params", "version"])?;
     let kind_name = required_string(mapping, "type")?;
     let kind = match kind_name.as_str() {
         "linear" => PredictorKind::Linear,
         "quadratic" => PredictorKind::Quadratic,
         "cubic" => PredictorKind::Cubic,
+        "ewma" => PredictorKind::Ewma,
         "hold_last" => PredictorKind::HoldLast,
         other => {
             if !is_identifier(other) {
@@ -387,13 +388,30 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
             PredictorKind::Custom(String::from(other))
         }
     };
+    let alpha = match get(mapping, "alpha") {
+        None | Some(Yaml::Null) => None,
+        Some(value) => {
+            if kind != PredictorKind::Ewma {
+                return Err(SchemaError::Unsupported(format!(
+                    "alpha is only valid for ewma, not {kind_name}"
+                )));
+            }
+            let alpha = number_as_f64(value, "alpha")?;
+            if !alpha.is_finite() || alpha <= 0.0 || alpha > 1.0 {
+                return Err(SchemaError::Unsupported(
+                    "alpha must be finite and in (0, 1]".into(),
+                ));
+            }
+            Some(alpha)
+        }
+    };
     let window = match get(mapping, "window") {
         None | Some(Yaml::Null) => None,
         Some(value) => {
             if !kind.needs_window() {
-                return Err(SchemaError::Unsupported(
-                    "window is not valid for hold_last".into(),
-                ));
+                return Err(SchemaError::Unsupported(format!(
+                    "window is not valid for {kind_name}"
+                )));
             }
             let number = as_u64(value, "window")?;
             Some(
@@ -423,9 +441,13 @@ fn parse_predictor(value: &Yaml) -> Result<PredictorSpec, SchemaError> {
     if kind.is_custom() && window.is_none() {
         return Err(SchemaError::MissingPredictorParam(String::from("window")));
     }
+    if kind == PredictorKind::Ewma && alpha.is_none() {
+        return Err(SchemaError::MissingPredictorParam(String::from("alpha")));
+    }
     Ok(PredictorSpec {
         kind,
         window,
+        alpha,
         params,
         version,
     })

@@ -69,10 +69,13 @@ lengths against it before allocating or copying.
 The predictor discriminator is `type`, as in
 `predictor: { type: linear, window: 5 }`.
 
-Numeric fields may use `linear`, `quadratic`, `cubic` or `hold_last`, and must
-declare a tolerance. `window` is required for polynomial predictors and must be
-at least the number of samples the fit needs: 2 for linear, 3 for quadratic, 4
-for cubic. The maximum window is 64.
+Numeric fields may use `linear`, `quadratic`, `cubic`, `ewma` or `hold_last`,
+and must declare a tolerance. `window` is required for polynomial predictors and
+must be at least the number of samples the fit needs: 2 for linear, 3 for
+quadratic, 4 for cubic. The maximum window is 64. `ewma` instead requires
+`alpha` in `(0, 1]` and must not declare `window`; `alpha` is only valid for
+`ewma`. The smoothing factor is folded into the schema fingerprint, so two ends
+with different `alpha` values cannot silently agree.
 
 `bool`, enum, `string` and `list` fields may use only `hold_last` and must not
 declare a tolerance: equality is exact on the final value. `quantise` and
@@ -84,7 +87,8 @@ recognised but rejected with `Unsupported("auto tolerance")` in v1.
 
 `refresh` (`K`) and `reset` (`K_R`) may be set per field or in the message
 `sync:` block. `K_R` must be a multiple of `K`, and `K` must be at least the
-predictor window. A predictor field with no recovery period anywhere is valid
+predictor window when the predictor has one (`ewma` and `hold_last` do not). A
+predictor field with no recovery period anywhere is valid
 but produces a warning: after a link gap it can only recover if a startup
 `Reset` happens to arrive.
 

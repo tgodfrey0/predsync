@@ -57,10 +57,12 @@ pub struct MessageRef<'a> {
     pub fields: RefList<'a, FieldRef<'a>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PredictorRef<'a> {
     pub kind: PredictorKindRef<'a>,
     pub window: Option<u8>,
+    /// Smoothing factor for the built-in `ewma` predictor, in `(0, 1]`.
+    pub alpha: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +70,7 @@ pub enum PredictorKindRef<'a> {
     Linear,
     Quadratic,
     Cubic,
+    Ewma,
     HoldLast,
     Custom(&'a str),
 }

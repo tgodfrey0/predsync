@@ -1,0 +1,10 @@
+{
+  "name": "ewma_quarter_uniform",
+  "kind": "ewma",
+  "alpha": 0.25,
+  "samples": [[0, 4.0], [1, 8.0], [2, 12.0]],
+  "queries": [
+    {"t": 3, "expect": 6.75},
+    {"t": 10, "expect": 6.75}
+  ]
+}

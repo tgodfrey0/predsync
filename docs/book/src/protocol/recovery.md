@@ -52,10 +52,13 @@ Fuzz targets assert this invariant around every `feed` call.
 ## State hashes
 
 `state_hashes(message_index)` exposes FNV-1a 64-bit hashes of each predictor's
-window in oldest-first order. They are a deterministic observability tool: both
-ends should agree after a delivered `Reset`, and they must not change when a
-frame is rejected. For opaque `hold_last` predictors the hash covers a presence
-flag and the stored slots or bytes.
+state. Polynomial predictors hash their window in oldest-first order. For
+`ewma`, the hash covers the sample count, `alpha` bits, last sample tick and
+smoothed level bits, in that order as little-endian bytes. These hashes are a
+deterministic observability tool: both ends should agree after a delivered
+`Reset`, and they must not change when a frame is rejected. For opaque
+`hold_last` predictors the hash covers a presence flag and the stored slots or
+bytes.
 
 ## Cost of the conservative rule
 

@@ -22,7 +22,7 @@ receiver recover without a back channel.
 
 ## Documentation
 
-Published documentation starts at <https://predsync.tgodfrey.com/book/index.html>.
+Published documentation starts at <https://predsync.tgodfrey.com/>.
 
 - [Library guide and protocol reference](https://predsync.tgodfrey.com/book/index.html)
 - [Rust API](https://predsync.tgodfrey.com/api/rust/index.html)

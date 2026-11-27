@@ -5,7 +5,7 @@ pub mod signals;
 
 use predsync_compiler::parse_schema;
 use predsync_core::predictor::{
-    CubicPredictor, HoldLastPredictor, LinearPredictor, QuadraticPredictor,
+    CubicPredictor, EwmaPredictor, HoldLastPredictor, LinearPredictor, QuadraticPredictor,
 };
 use predsync_core::storage::try_required_storage;
 use predsync_core::{
@@ -588,11 +588,29 @@ pub fn run_predictor_trace(path: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{label}: {error}"))?;
     let trace = json(&text).map_err(|error| format!("{label}: {error}"))?;
     let kind = trace.get("kind")?.as_str()?;
-    let window = trace.get("window")?.as_u64()? as usize;
+    let window = match trace.get("window") {
+        Ok(value) => value.as_u64()? as usize,
+        Err(_) => 1,
+    };
     let samples = predictor_samples(&trace, &label)?;
     let queries = predictor_queries(&trace, &label)?;
 
     match kind {
+        "ewma" => {
+            let alpha = trace.get("alpha")?.as_f64()?;
+            if !alpha.is_finite() || alpha <= 0.0 || alpha > 1.0 {
+                return Err(format!("{label}: invalid alpha {alpha}"));
+            }
+            let mut predictor = EwmaPredictor::new(alpha);
+            for &(t, x) in &samples {
+                predictor
+                    .update(t, x)
+                    .map_err(|error| format!("{label}: {error:?}"))?;
+            }
+            for &(t, expected) in &queries {
+                check_prediction(&label, t, expected, predictor.predict(t))?;
+            }
+        }
         "linear" => {
             let mut predictor = LinearPredictor::new(window);
             for &(t, x) in &samples {

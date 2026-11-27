@@ -40,6 +40,7 @@ const FIELD_X: FieldRef<'static> = FieldRef {
     predictor: Some(PredictorRef {
         kind: PredictorKindRef::Linear,
         window: Some(4),
+        alpha: None,
     }),
     tolerance_abs: Some(0.01),
     tolerance_rel: Some(0.01),
@@ -57,6 +58,7 @@ const FIELD_MODE: FieldRef<'static> = FieldRef {
     predictor: Some(PredictorRef {
         kind: PredictorKindRef::HoldLast,
         window: None,
+        alpha: None,
     }),
     tolerance_abs: None,
     tolerance_rel: None,
@@ -74,6 +76,7 @@ const FIELD_LABEL: FieldRef<'static> = FieldRef {
     predictor: Some(PredictorRef {
         kind: PredictorKindRef::HoldLast,
         window: None,
+        alpha: None,
     }),
     tolerance_abs: None,
     tolerance_rel: None,

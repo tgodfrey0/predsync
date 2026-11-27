@@ -49,6 +49,18 @@ pub fn state_hash_u64_pair_slice(samples: &[(u64, f64)]) -> u64 {
     hash
 }
 
+/// State hash for an EWMA predictor.
+///
+/// The byte order is sample count, alpha bits, last sample tick and smoothed
+/// level bits, all little-endian. The Python reference model uses the same
+/// order so state hashes agree across implementations.
+pub fn ewma_state_hash(alpha: f64, last_t: u64, count: u64, level: f64) -> u64 {
+    let mut hash = fnv1a64_update(FNV1A64_OFFSET, &count.to_le_bytes());
+    hash = fnv1a64_update(hash, &alpha.to_bits().to_le_bytes());
+    hash = fnv1a64_update(hash, &last_t.to_le_bytes());
+    fnv1a64_update(hash, &level.to_bits().to_le_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
