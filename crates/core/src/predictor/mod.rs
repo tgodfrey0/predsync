@@ -1,9 +1,11 @@
 //! Predictor implementations for numeric and opaque fields.
 
+pub mod ewma;
 pub mod hold_last;
 pub mod linear;
 pub mod poly;
 
+pub use ewma::EwmaPredictor;
 pub use hold_last::{HoldLastPredictor, OpaqueHoldLast};
 pub use linear::LinearPredictor;
 pub use poly::{CubicPredictor, PolyPredictor, QuadraticPredictor};
@@ -14,6 +16,7 @@ pub enum PredictorKind {
     Linear,
     Quadratic,
     Cubic,
+    Ewma,
     HoldLast,
 }
 
@@ -23,7 +26,7 @@ impl PredictorKind {
             Self::Linear => 2,
             Self::Quadratic => 3,
             Self::Cubic => 4,
-            Self::HoldLast => 1,
+            Self::Ewma | Self::HoldLast => 1,
         }
     }
 }
@@ -319,6 +322,14 @@ mod tests {
         parse_number(field_value(text, key), 0).0
     }
 
+    fn optional_field_number(text: &str, key: &str) -> Option<f64> {
+        if text.contains(&std::format!("\"{key}\"")) {
+            Some(field_number(text, key))
+        } else {
+            None
+        }
+    }
+
     fn array_body<'a>(text: &'a str, key: &str) -> &'a str {
         let value = field_value(text, key);
         assert!(value.starts_with('['), "field {key} is not an array");
@@ -467,11 +478,19 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let kind = field_string(&text, "kind");
-            let window = field_number(&text, "window") as usize;
+            let window = optional_field_number(&text, "window").unwrap_or(1.0) as usize;
+            let alpha = optional_field_number(&text, "alpha").unwrap_or(1.0);
             let samples = parse_samples(&text);
 
             for (t, expect) in parse_queries(&text) {
                 let got = match kind.as_str() {
+                    "ewma" => {
+                        let mut predictor = EwmaPredictor::new(alpha);
+                        for &(t, x) in &samples {
+                            predictor.update(t, x).unwrap();
+                        }
+                        predictor.predict(t)
+                    }
                     "linear" => {
                         let mut predictor = LinearPredictor::new(window);
                         for &(t, x) in &samples {

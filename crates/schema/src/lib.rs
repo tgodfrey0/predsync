@@ -206,6 +206,7 @@ impl SchemaSet {
                 PredictorKind::Linear => PredictorKindRef::Linear,
                 PredictorKind::Quadratic => PredictorKindRef::Quadratic,
                 PredictorKind::Cubic => PredictorKindRef::Cubic,
+                PredictorKind::Ewma => PredictorKindRef::Ewma,
                 PredictorKind::HoldLast => PredictorKindRef::HoldLast,
                 PredictorKind::Custom(name) => PredictorKindRef::Custom(name.as_str()),
             }
@@ -230,6 +231,7 @@ impl SchemaSet {
                             predictor: field.predictor.as_ref().map(|spec| PredictorRef {
                                 kind: predictor_kind(&spec.kind),
                                 window: spec.window,
+                                alpha: spec.alpha,
                             }),
                             tolerance_abs: field.tolerance.as_ref().and_then(|t| t.abs),
                             tolerance_rel: field.tolerance.as_ref().and_then(|t| t.rel),
@@ -289,6 +291,13 @@ impl SchemaSet {
                         PredictorKind::Linear => write_bytes(&mut hash, b"linear"),
                         PredictorKind::Quadratic => write_bytes(&mut hash, b"quadratic"),
                         PredictorKind::Cubic => write_bytes(&mut hash, b"cubic"),
+                        PredictorKind::Ewma => {
+                            write_bytes(&mut hash, b"ewma");
+                            write_u64(
+                                &mut hash,
+                                spec.alpha.map(f64::to_bits).unwrap_or(u64::MAX),
+                            );
+                        }
                         PredictorKind::HoldLast => write_bytes(&mut hash, b"hold_last"),
                     }
                     write_u64(&mut hash, spec.window.map(u64::from).unwrap_or(u64::MAX));
@@ -463,10 +472,12 @@ impl Eq for PredictorParamValue {}
 
 #[cfg(feature = "alloc")]
 /// Predictor configuration declared inline on a field.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PredictorSpec {
     pub kind: PredictorKind,
     pub window: Option<u8>,
+    /// Smoothing factor for the built-in `ewma` predictor, in `(0, 1]`.
+    pub alpha: Option<f64>,
     /// Ordered custom-predictor parameters; insertion order is preserved.
     #[cfg(feature = "alloc")]
     pub params: Vec<(String, PredictorParamValue)>,
@@ -474,12 +485,17 @@ pub struct PredictorSpec {
     pub version: Option<u64>,
 }
 
+// Alpha is validated finite, so derived PartialEq is reflexive for valid specs.
+#[cfg(feature = "alloc")]
+impl Eq for PredictorSpec {}
+
 /// Predictor kinds supported by the schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PredictorKind {
     Linear,
     Quadratic,
     Cubic,
+    Ewma,
     HoldLast,
     #[cfg(feature = "alloc")]
     Custom(String),
@@ -492,7 +508,7 @@ impl PredictorKind {
             Self::Linear => 2,
             Self::Quadratic => 3,
             Self::Cubic => 4,
-            Self::HoldLast => 1,
+            Self::Ewma | Self::HoldLast => 1,
             #[cfg(feature = "alloc")]
             Self::Custom(_) => 1,
         }
@@ -500,7 +516,12 @@ impl PredictorKind {
 
     /// Whether this predictor needs a `window` parameter.
     pub const fn needs_window(&self) -> bool {
-        !matches!(self, Self::HoldLast)
+        match self {
+            Self::Linear | Self::Quadratic | Self::Cubic => true,
+            Self::Ewma | Self::HoldLast => false,
+            #[cfg(feature = "alloc")]
+            Self::Custom(_) => true,
+        }
     }
 
     /// Whether this is a user-registered custom predictor.

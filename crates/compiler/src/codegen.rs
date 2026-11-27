@@ -179,6 +179,9 @@ fn generate_schema_ref(
             predsync_schema::PredictorKind::Cubic => {
                 "predsync_core::schema::ref_::PredictorKindRef::Cubic".to_string()
             }
+            predsync_schema::PredictorKind::Ewma => {
+                "predsync_core::schema::ref_::PredictorKindRef::Ewma".to_string()
+            }
             predsync_schema::PredictorKind::HoldLast => {
                 "predsync_core::schema::ref_::PredictorKindRef::HoldLast".to_string()
             }
@@ -192,9 +195,10 @@ fn generate_schema_ref(
     for (index, field) in message.fields.iter().enumerate() {
         let predictor = match &field.predictor {
             Some(spec) => format!(
-                "Some(predsync_core::schema::ref_::PredictorRef {{ kind: {}, window: {:?} }})",
+                "Some(predsync_core::schema::ref_::PredictorRef {{ kind: {}, window: {:?}, alpha: {:?} }})",
                 predictor_kind_ref(&spec.kind)?,
-                spec.window
+                spec.window,
+                spec.alpha
             ),
             None => "None".to_string(),
         };
@@ -370,6 +374,11 @@ fn generate_predictor_set(
                 "predsync_core::predictor::CubicPredictor".to_string(),
                 None,
             )),
+            predsync_schema::PredictorKind::Ewma => variants.push((
+                vname,
+                "predsync_core::predictor::EwmaPredictor".to_string(),
+                None,
+            )),
             predsync_schema::PredictorKind::HoldLast if field.ty.is_opaque() => variants.push((
                 vname,
                 "predsync_core::predictor::OpaqueHoldLast".to_string(),
@@ -486,6 +495,16 @@ fn generate_predictor_set(
                 let _ = writeln!(
                     out,
                     "            Some(predsync_core::schema::ref_::PredictorKindRef::Cubic) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::CubicPredictor::new(window))),",
+                    f.name
+                );
+            }
+            predsync_schema::PredictorKind::Ewma => {
+                let alpha = pspec.alpha.ok_or_else(|| {
+                    CodegenError::Unsupported(format!("ewma field {} missing alpha", f.name))
+                })?;
+                let _ = writeln!(
+                    out,
+                    "            Some(predsync_core::schema::ref_::PredictorKindRef::Ewma) if spec.name == {:?} => Ok(Self::{vname}(predsync_core::predictor::EwmaPredictor::new({alpha:?}))),",
                     f.name
                 );
             }
