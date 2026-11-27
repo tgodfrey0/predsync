@@ -192,8 +192,14 @@ mod tests {
         predictor.update(0, 2.0).unwrap();
         predictor.update(1, 4.0).unwrap();
         let before = predictor.state_hash();
-        assert_eq!(predictor.update(1, 100.0), Err(PredictorError::NonMonotonic));
-        assert_eq!(predictor.update(0, 100.0), Err(PredictorError::NonMonotonic));
+        assert_eq!(
+            predictor.update(1, 100.0),
+            Err(PredictorError::NonMonotonic)
+        );
+        assert_eq!(
+            predictor.update(0, 100.0),
+            Err(PredictorError::NonMonotonic)
+        );
         assert_eq!(predictor.state_hash(), before);
         assert_eq!(predictor.predict(2), Some(3.0));
     }

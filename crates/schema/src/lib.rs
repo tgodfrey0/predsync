@@ -293,10 +293,7 @@ impl SchemaSet {
                         PredictorKind::Cubic => write_bytes(&mut hash, b"cubic"),
                         PredictorKind::Ewma => {
                             write_bytes(&mut hash, b"ewma");
-                            write_u64(
-                                &mut hash,
-                                spec.alpha.map(f64::to_bits).unwrap_or(u64::MAX),
-                            );
+                            write_u64(&mut hash, spec.alpha.map(f64::to_bits).unwrap_or(u64::MAX));
                         }
                         PredictorKind::HoldLast => write_bytes(&mut hash, b"hold_last"),
                     }

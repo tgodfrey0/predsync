@@ -2,8 +2,7 @@ use predsync_compiler::{ParsedSchema, parse_schema};
 use predsync_core::hash::message_id;
 use predsync_schema::{
     FieldSchema, FieldType, MessageSchema, PredictorKind, ScalarType, SchemaError, SchemaSet,
-    ToleranceMode, WarningKind,
-    ref_::PredictorKindRef,
+    ToleranceMode, WarningKind, ref_::PredictorKindRef,
 };
 
 const FULL_SCHEMA: &str = r#"
