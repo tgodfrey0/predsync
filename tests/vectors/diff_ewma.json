@@ -1,0 +1,89 @@
+{
+  "name": "diff_ewma",
+  "schema_yaml": "name: diff_ewma\nsync:\n  refresh: 5\n  reset: 10\nfields:\n  - name: x\n    type: f64\n    quantise: 0.1\n    range: [-10.0, 10.0]\n    predictor: {type: ewma, alpha: 0.5}\n    tolerance: {abs: 0.6}\n",
+  "encoder": {
+    "tick_ns": 1000000,
+    "max_resets_per_frame": null
+  },
+  "decoder": {
+    "resync_n": 3
+  },
+  "steps": [
+    {
+      "op": "encode",
+      "now_ns": 0,
+      "values": [1.0],
+      "expect": {
+        "frame_hex": "000000036e676f",
+        "n_reset": 1,
+        "n_included": 0,
+        "n_predicted": 0,
+        "n_refresh": 0
+      }
+    },
+    {"op": "deliver", "from_step": 0},
+    {
+      "op": "expect_decoded",
+      "fields": [{"validity": "Valid", "value": 1.0}],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 1000000,
+      "values": [2.0],
+      "expect": {
+        "frame_hex": "01010001789f3e",
+        "n_reset": 0,
+        "n_included": 1,
+        "n_predicted": 0,
+        "n_refresh": 0
+      }
+    },
+    {"op": "deliver", "from_step": 3},
+    {
+      "op": "expect_decoded",
+      "fields": [{"validity": "Valid", "value": 2.0}],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 2000000,
+      "values": [2.2],
+      "expect": {
+        "frame_hex": "020200017a8c25",
+        "n_reset": 0,
+        "n_included": 1,
+        "n_predicted": 0,
+        "n_refresh": 0
+      }
+    },
+    {"op": "deliver", "from_step": 6},
+    {
+      "op": "expect_decoded",
+      "fields": [{"validity": "Valid", "value": 2.2}],
+      "missed": 0,
+      "resynced": false
+    },
+    {
+      "op": "encode",
+      "now_ns": 3000000,
+      "values": [2.3],
+      "expect": {
+        "frame_hex": "030300007736",
+        "n_reset": 0,
+        "n_included": 0,
+        "n_predicted": 1,
+        "n_refresh": 0
+      }
+    },
+    {"op": "deliver", "from_step": 9},
+    {
+      "op": "expect_decoded",
+      "fields": [{"validity": "Predicted", "value": 1.9000000000000001}],
+      "missed": 0,
+      "resynced": false
+    }
+  ]
+}

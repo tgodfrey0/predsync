@@ -3,6 +3,7 @@ use predsync_core::hash::message_id;
 use predsync_schema::{
     FieldSchema, FieldType, MessageSchema, PredictorKind, ScalarType, SchemaError, SchemaSet,
     ToleranceMode, WarningKind,
+    ref_::PredictorKindRef,
 };
 
 const FULL_SCHEMA: &str = r#"
@@ -165,6 +166,102 @@ fn parse_custom_predictor_kind() {
         PredictorKind::Custom(String::from("kalman"))
     );
     assert_eq!(predictor.window, Some(4));
+}
+
+#[test]
+fn parse_ewma_predictor_kind_and_alpha() {
+    let yaml = schema(&[&[
+        "name: p",
+        "type: f64",
+        "predictor: { type: ewma, alpha: 0.25 }",
+        "tolerance: { abs: 0.1 }",
+    ]]);
+    let predictor = field(&yaml).predictor.unwrap();
+    assert_eq!(predictor.kind, PredictorKind::Ewma);
+    assert_eq!(predictor.alpha, Some(0.25));
+    assert_eq!(predictor.window, None);
+    assert_eq!(predictor.kind.min_samples(), 1);
+    assert!(!predictor.kind.needs_window());
+
+    let borrowed = set(&yaml);
+    let borrowed = borrowed.as_schema_ref();
+    let predictor = borrowed.messages.as_slice()[0].fields.as_slice()[0]
+        .predictor
+        .unwrap();
+    assert_eq!(predictor.kind, PredictorKindRef::Ewma);
+    assert_eq!(predictor.alpha, Some(0.25));
+}
+
+#[test]
+fn ewma_fingerprint_includes_alpha() {
+    let yaml = |alpha: f64| {
+        schema(&[&[
+            "name: p",
+            "type: f64",
+            &format!("predictor: {{ type: ewma, alpha: {alpha} }}"),
+            "tolerance: { abs: 0.1 }",
+        ]])
+    };
+    assert_ne!(
+        set(&yaml(0.25)).predictor_fingerprint(),
+        set(&yaml(0.5)).predictor_fingerprint()
+    );
+}
+
+#[test]
+fn error_ewma_without_alpha() {
+    let yaml = schema(&[&[
+        "name: p",
+        "type: f64",
+        "predictor: { type: ewma }",
+        "tolerance: { abs: 0.1 }",
+    ]]);
+    assert_error_kind(&yaml, SchemaError::MissingPredictorParam(String::new()));
+}
+
+#[test]
+fn error_ewma_alpha_out_of_range() {
+    for alpha in ["0", "-0.5", "1.5"] {
+        let yaml = schema(&[&[
+            "name: p",
+            "type: f64",
+            &format!("predictor: {{ type: ewma, alpha: {alpha} }}"),
+            "tolerance: { abs: 0.1 }",
+        ]]);
+        let error = parse_schema(&yaml).unwrap_err().to_string();
+        assert!(error.contains("alpha must be finite"), "{alpha}: {error}");
+    }
+}
+
+#[test]
+fn error_ewma_window_and_alpha_on_other_predictors() {
+    let yaml = schema(&[&[
+        "name: p",
+        "type: f64",
+        "predictor: { type: ewma, alpha: 0.5, window: 3 }",
+        "tolerance: { abs: 0.1 }",
+    ]]);
+    let error = parse_schema(&yaml).unwrap_err().to_string();
+    assert!(error.contains("window is not valid for ewma"), "{error}");
+
+    let yaml = schema(&[&[
+        "name: p",
+        "type: f64",
+        "predictor: { type: linear, window: 2, alpha: 0.5 }",
+        "tolerance: { abs: 0.1 }",
+    ]]);
+    let error = parse_schema(&yaml).unwrap_err().to_string();
+    assert!(error.contains("alpha is only valid for ewma"), "{error}");
+}
+
+#[test]
+fn error_ewma_not_allowed_for_opaque_field() {
+    let yaml = schema(&[&[
+        "name: p",
+        "type: bool",
+        "predictor: { type: ewma, alpha: 0.5 }",
+    ]]);
+    assert_error_kind(&yaml, SchemaError::PredictorNotAllowedForType(0));
 }
 
 #[test]

@@ -11,7 +11,7 @@ fn every_vector_file_matches_reference() {
         "expected all committed vectors, found {}",
         paths.len()
     );
-    assert_eq!(scenario_paths().len(), 21, "expected every scenario vector");
+    assert_eq!(scenario_paths().len(), 22, "expected every scenario vector");
 
     let mut scenarios = 0usize;
     let mut predictor_traces = 0usize;
@@ -30,7 +30,7 @@ fn every_vector_file_matches_reference() {
             scenarios += 1;
         }
     }
-    assert_eq!(scenarios, 21);
-    assert_eq!(predictor_traces, 8);
+    assert_eq!(scenarios, 22);
+    assert_eq!(predictor_traces, 11);
     assert_eq!(manifests, 1);
 }

@@ -612,7 +612,7 @@ fn main() {
         .collect::<Vec<_>>();
     assert_eq!(
         vectors.len(),
-        21,
+        22,
         "every scenario golden vector must be replayed"
     );
 

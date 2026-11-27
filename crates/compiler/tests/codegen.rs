@@ -98,6 +98,17 @@ fn build_rs_helper_runs_schema_check() {
 }
 
 #[test]
+fn generated_code_includes_ewma_predictor() {
+    let yaml = "name: smooth\nsync:\n  refresh: 4\n  reset: 16\nfields:\n  - name: level\n    type: f64\n    quantise: 0.01\n    range: [-10.0, 10.0]\n    predictor: { type: ewma, alpha: 0.25 }\n    tolerance: { abs: 0.1 }\n";
+    let set = parse_schema(yaml).unwrap().set;
+    let generated = generate_rust(&set).unwrap();
+    assert!(generated.contains("PredictorKindRef::Ewma"));
+    assert!(generated.contains("alpha: Some(0.25)"));
+    assert!(generated.contains("EwmaPredictor::new(0.25)"));
+    assert!(generated.contains("Field0Level(predsync_core::predictor::EwmaPredictor)"));
+}
+
+#[test]
 fn generated_code_compiles_in_no_std_example() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/generated_example");
     let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();

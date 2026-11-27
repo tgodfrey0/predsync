@@ -631,9 +631,57 @@ class OpaqueHoldLastPredictor:
         return fnv1a64(bytes(data))
 
 
-def make_predictor(kind, window=1, opaque=False):
+class EwmaPredictor:
+    """Flat EWMA forecast, matching the Rust EwmaPredictor bit for bit."""
+
+    def __init__(self, alpha):
+        if not isinstance(alpha, (int, float)) or isinstance(alpha, bool):
+            raise ValueError("ewma alpha must be a number")
+        if not math.isfinite(alpha) or alpha <= 0.0 or alpha > 1.0:
+            raise ValueError("ewma alpha must be finite and in (0, 1]")
+        self.alpha = float(alpha)
+        self.beta = 1.0 - self.alpha
+        self.level = 0.0
+        self.last_t = None
+        self.count = 0
+
+    def update(self, t, x):
+        if self.last_t is not None and t <= self.last_t:
+            raise ValueError("NonMonotonic")
+        x = float(x)
+        if self.count == 0:
+            self.level = x
+        else:
+            self.level = self.alpha * x + self.beta * self.level
+        self.last_t = int(t)
+        self.count += 1
+
+    def reset(self):
+        self.level = 0.0
+        self.last_t = None
+        self.count = 0
+
+    def predict(self, t=None):
+        if self.count == 0 or not math.isfinite(self.level):
+            return None
+        return self.level
+
+    def state_hash(self):
+        data = bytearray(self.count.to_bytes(8, "little"))
+        data.extend(f64_bits(self.alpha).to_bytes(8, "little"))
+        data.extend((self.last_t if self.last_t is not None else 0).to_bytes(8, "little"))
+        level = self.level if self.count else 0.0
+        data.extend(f64_bits(level).to_bytes(8, "little"))
+        return fnv1a64(bytes(data))
+
+
+def make_predictor(kind, window=1, alpha=None, opaque=False):
     if kind == "hold_last":
         return OpaqueHoldLastPredictor() if opaque else HoldLastPredictor(window)
+    if kind == "ewma":
+        if alpha is None:
+            raise ValueError("ewma predictor requires alpha")
+        return EwmaPredictor(alpha)
     return PolyPredictor(kind, window)
 
 
@@ -873,7 +921,14 @@ class Encoder:
             spec = self.fields[field_index]
             predictor = spec["predictor"]
             opaque = field_kind(self.message, spec) != "numeric"
-            self.preds.append(make_predictor(predictor["type"], predictor.get("window", 1), opaque))
+            self.preds.append(
+                make_predictor(
+                    predictor["type"],
+                    predictor.get("window", 1),
+                    predictor.get("alpha"),
+                    opaque,
+                )
+            )
             k = field_period(self.message, spec, "refresh")
             kr = field_period(self.message, spec, "reset")
             self.since_refresh.append((i * k) // n if k else 0)
@@ -1025,7 +1080,14 @@ class _MessageState:
             spec = message["fields"][field_index]
             predictor = spec["predictor"]
             opaque = field_kind(message, spec) != "numeric"
-            self.preds.append(make_predictor(predictor["type"], predictor.get("window", 1), opaque))
+            self.preds.append(
+                make_predictor(
+                    predictor["type"],
+                    predictor.get("window", 1),
+                    predictor.get("alpha"),
+                    opaque,
+                )
+            )
         self.states = [FieldState.UNKNOWN for _ in self.pred_indices]
         self.expected_seq = 0
         self.last_wire_ticks = None

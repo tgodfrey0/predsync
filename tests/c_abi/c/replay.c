@@ -271,7 +271,7 @@ static int check_generated_helpers(void)
 int predsync_c_replay_vectors(void)
 {
     failures = 0;
-    CHECK(PREDSYNC_C_VECTOR_COUNT == 21, "not every scenario vector was generated");
+    CHECK(PREDSYNC_C_VECTOR_COUNT == 22, "not every scenario vector was generated");
     for (size_t index = 0; index < PREDSYNC_C_VECTOR_COUNT; index++) {
         if (replay_vector(&PREDSYNC_C_VECTORS[index])) {
             fprintf(stderr, "vector %s failed\n", PREDSYNC_C_VECTORS[index].name);

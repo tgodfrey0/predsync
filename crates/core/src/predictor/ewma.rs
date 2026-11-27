@@ -214,6 +214,16 @@ mod tests {
     }
 
     #[test]
+    fn state_hash_matches_reference_model() {
+        let mut predictor = EwmaPredictor::new(0.25);
+        assert_eq!(predictor.state_hash(), 0x49A8_D931_C63A_2DF8);
+        for &(t, x) in &[(0u64, 4.0f64), (1, 8.0), (2, 12.0)] {
+            predictor.update(t, x).unwrap();
+        }
+        assert_eq!(predictor.state_hash(), 0xC3F8_0FA9_9A5A_E526);
+    }
+
+    #[test]
     fn conformance_helper_accepts_ewma() {
         let trace = std::concat!(
             "{\"name\":\"ewma\",\"kind\":\"ewma\",\"alpha\":0.25,",

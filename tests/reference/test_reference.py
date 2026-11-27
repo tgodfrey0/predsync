@@ -83,13 +83,22 @@ class ReferenceTests(unittest.TestCase):
     def test_predictor_hand_computed_traces(self):
         for path in sorted((ROOT / "tests" / "vectors").glob("predictor_*.json")):
             trace = json.loads(path.read_text())
-            pred = ref.make_predictor(trace["kind"], trace["window"])
+            pred = ref.make_predictor(
+                trace["kind"], trace.get("window", 1), trace.get("alpha")
+            )
             for t, x in trace["samples"]:
                 pred.update(t, x)
             for query in trace["queries"]:
                 got = pred.predict(query["t"])
                 self.assertIsNotNone(got, path.name)
                 self.assertAlmostEqual(got, query["expect"], places=9, msg=path.name)
+
+    def test_ewma_state_hash_matches_rust(self):
+        pred = ref.EwmaPredictor(0.25)
+        self.assertEqual(pred.state_hash(), 0x49A8D931C63A2DF8)
+        for t, x in [(0, 4.0), (1, 8.0), (2, 12.0)]:
+            pred.update(t, x)
+        self.assertEqual(pred.state_hash(), 0xC3F80FA99A5AE526)
 
     def test_state_hash_equal_iff_windows_equal(self):
         left = ref.make_predictor("linear", 3)
