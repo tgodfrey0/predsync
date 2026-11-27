@@ -48,8 +48,8 @@ def notifyGithub(String status, String description) {
 def notifyGithubSafe(String status, String description) {
     try {
         notifyGithub(status, description)
-    } catch (Exception e) {
-        echo "GitHub status notification (${status}) failed: ${e}"
+    } catch (Throwable t) {
+        echo "GitHub status notification (${status}) failed: ${t}"
     }
 }
 
