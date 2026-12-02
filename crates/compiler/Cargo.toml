@@ -12,6 +12,6 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-predsync-core = { version = "=0.1.0-rc.2", path = "../core" }
-predsync-schema = { version = "=0.1.0-rc.2", path = "../schema" }
+predsync-core = { version = "=0.1.0-rc.3", path = "../core" }
+predsync-schema = { version = "=0.1.0-rc.3", path = "../schema" }
 serde_yaml = "0.9"
