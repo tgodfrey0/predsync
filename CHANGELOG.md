@@ -9,6 +9,8 @@ Versioning.
 
 <!-- next-version -->
 
+## [0.1.0-rc.1] - 2026-12-02
+
 ### Added
 
 - A single `predsync` Rust facade crate with the `predsync` CLI, re-exporting
