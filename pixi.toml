@@ -62,7 +62,7 @@ description = "Prove alloc/bounded byte identity and zero steady-state allocatio
 [tasks.no-alloc-stack-usage]
 depends-on = ["rust-targets"]
 env = { RUSTC_BOOTSTRAP = "1", RUSTFLAGS = "-Z emit-stack-sizes=yes -C save-temps" }
-cmd = "cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf && python tools/log_stack_usage.py"
+cmd = "RUSTC_BOOTSTRAP=1 RUSTFLAGS='-Z emit-stack-sizes=yes -C save-temps' cargo build -p predsync-core --no-default-features --target thumbv7em-none-eabihf && python tools/log_stack_usage.py"
 description = "Build the true no-alloc thumb target and log core stack usage to docs/no_alloc_stack_usage.txt"
 
 [tasks.schema-embedded-build]

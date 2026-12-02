@@ -1,34 +1,34 @@
 # No-alloc core stack usage (thumbv7em-none-eabihf)
-# objects: 66 (predsync_core-272ec5f1cdc033d0)
-functions_measured: 521
-max_stack_bytes: 9512
+# objects: 67 (predsync_core-0fac69bcfa9fcabe)
+functions_measured: 541
+max_stack_bytes: 10688
 stack_bytes_histogram:
   8: 18
-  12: 33
-  16: 128
-  20: 14
-  24: 45
-  28: 11
-  32: 46
+  12: 35
+  16: 135
+  20: 17
+  24: 46
+  28: 9
+  32: 49
   36: 8
-  40: 27
+  40: 28
   44: 8
-  48: 32
+  48: 35
   52: 3
-  56: 21
-  64: 23
-  72: 16
-  80: 9
+  56: 19
+  64: 25
+  72: 14
+  80: 10
   88: 9
-  96: 11
-  104: 8
+  96: 12
+  104: 7
   112: 6
   120: 2
   128: 2
-  136: 2
-  144: 3
-  152: 1
-  168: 1
+  136: 1
+  144: 5
+  152: 2
+  168: 2
   176: 1
   184: 2
   200: 1
@@ -52,10 +52,10 @@ stack_bytes_histogram:
   1064: 4
   1568: 2
   1576: 1
-  9512: 1
+  10688: 1
 largest_functions:
-  9512: _RNvNtCsaGM5Q3Qc6VN_13predsync_core7encoder14make_predictor
-  1576: _RNvMNtNtCsaGM5Q3Qc6VN_13predsync_core9predictor4polyINtB2_13PolyPredictorKj3_E10predict_atB6_
-  1568: _RNvMNtNtCsaGM5Q3Qc6VN_13predsync_core9predictor4polyINtB2_13PolyPredictorKj1_E10predict_atB6_
-  1568: _RNvMNtNtCsaGM5Q3Qc6VN_13predsync_core9predictor4polyINtB2_13PolyPredictorKj2_E10predict_atB6_
-  1064: _RNvMNtNtCsaGM5Q3Qc6VN_13predsync_core9predictor9hold_lastNtB2_17HoldLastPredictor3new
+  10688: _RNvNtCsjWfXE6T5w4B_13predsync_core7encoder14make_predictor
+  1576: _RNvMNtNtCsjWfXE6T5w4B_13predsync_core9predictor4polyINtB2_13PolyPredictorKj3_E10predict_atB6_
+  1568: _RNvMNtNtCsjWfXE6T5w4B_13predsync_core9predictor4polyINtB2_13PolyPredictorKj1_E10predict_atB6_
+  1568: _RNvMNtNtCsjWfXE6T5w4B_13predsync_core9predictor4polyINtB2_13PolyPredictorKj2_E10predict_atB6_
+  1064: _RNvMNtNtCsjWfXE6T5w4B_13predsync_core9predictor9hold_lastNtB2_17HoldLastPredictor3new

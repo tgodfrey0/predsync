@@ -7,7 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-DEPS = Path("target/thumbv7em-none-eabihf/debug/deps")
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / "target" / "thumbv7em-none-eabihf" / "debug"
 OUTPUT = Path("docs/no_alloc_stack_usage.txt")
 HEX_LINE = re.compile(r"^\s*[0-9a-f]+\s+((?:[0-9a-f]{2,}\s*)+)")
 
@@ -82,7 +83,7 @@ def unique_objects(objects: list[Path]) -> list[Path]:
 
 def main() -> None:
     objects = sorted(
-        DEPS.glob("predsync_core-*.rcgu.o"),
+        TARGET.rglob("predsync_core*.rcgu.o"),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )
