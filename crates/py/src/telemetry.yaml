@@ -1,0 +1,26 @@
+namespace: demo
+name: telemetry
+sync:
+  refresh: 8
+  reset: 32
+  max_resets_per_frame: 4
+enums:
+  - name: Mode
+    variants: [Idle, Active, Fault]
+fields:
+  - name: x
+    type: f64
+    quantise: 0.01
+    range: [-100.0, 100.0]
+    predictor: { type: linear, window: 4 }
+    tolerance: { abs: 0.01, rel: 0.01, mode: all }
+  - name: mode
+    type: Mode
+    predictor: { type: hold_last }
+  - name: label
+    type: string
+    max_len: 16
+    predictor: { type: hold_last }
+  - name: samples
+    type: [u16]
+    max_len: 4

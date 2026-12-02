@@ -601,7 +601,7 @@ fn message_ids(yaml: &str) -> PyResult<BTreeMap<String, u8>> {
 /// Called automatically when the `predsync` package is imported.
 #[pyfunction]
 fn install_generated(py: Python<'_>, package_name: &str) -> PyResult<()> {
-    let yaml = include_str!("../../../examples/generated_example/schema/telemetry.yaml");
+    let yaml = include_str!("telemetry.yaml");
     let set = parse_schema(yaml)
         .map_err(|e| PyRuntimeError::new_err(e.to_string()))?
         .set;

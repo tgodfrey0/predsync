@@ -1,19 +1,21 @@
 # Rust quickstart
 
-Add the codec and compiler crates to your application:
+Add the facade crate to your application:
 
 ```toml
 [dependencies]
-predsync-core = "0.1.0"
-predsync-compiler = "0.1.0"
+predsync = "=0.1.0"
 ```
 
-The compiler is only needed when parsing YAML at runtime. Embedded applications
-normally use [generated wrappers](../examples/generated.md) instead.
+`predsync` re-exports `predsync_core` as `predsync::core`,
+`predsync_schema` as `predsync::schema` and `predsync_compiler` as
+`predsync::compiler`. The default features enable `alloc` and `compiler`.
+Embedded applications should set `default-features = false`, optionally enable
+`alloc`, and use [generated wrappers](../examples/generated.md) instead of
+runtime YAML parsing.
 
 ```rust
-use predsync_compiler::parse_schema;
-use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
+use predsync::{parse_schema, Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
 
 const SCHEMA: &str = r#"
 name: telemetry

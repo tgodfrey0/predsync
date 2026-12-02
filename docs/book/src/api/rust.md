@@ -1,6 +1,8 @@
 # Rust API
 
-The Rust implementation is split into three crates:
+The user-facing crate is `predsync`, a facade that re-exports the three
+implementation crates and provides the `predsync` CLI. The implementation is
+split into:
 
 - `predsync-schema` — schema types, message IDs and storage layouts. It is
   `no_std` and supports `alloc` as an optional feature.
@@ -9,7 +11,9 @@ The Rust implementation is split into three crates:
 - `predsync-compiler` — YAML parsing, validation, schema-set collision checks
   and deterministic Rust/Python/C code generation.
 
-The full item-by-item reference is
+All four crates share one version and pin each other exactly. The facade's
+`compiler` feature implies `std`; embedded users should use
+`default-features = false`. The full item-by-item reference is
 [here](https://predsync.tgodfrey.com/api/rust/index.html).
 
 ## Schema tooling
@@ -34,8 +38,7 @@ predictor registration or generated Python/C source.
 ## Alloc API
 
 ```rust
-use predsync_compiler::parse_schema;
-use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
+use predsync::{parse_schema, Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
 
 let set = parse_schema(SCHEMA).unwrap().set;
 let mut encoder = Encoder::new(&set, 0, EncoderConfig::default()).unwrap();

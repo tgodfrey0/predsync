@@ -14,6 +14,14 @@ def pixiRun(String task) {
     """
 }
 
+/** The release stages accept Jenkins' TAG_NAME or derive it from the checkout. */
+def releaseTag() {
+    if (env.TAG_NAME) {
+        return env.TAG_NAME
+    }
+    return sh(script: 'git describe --exact-match --tags HEAD', returnStdout: true).trim()
+}
+
 /**
  * Extract the repository name from a GitHub HTTPS or SSH remote URL.
  */
@@ -86,6 +94,8 @@ pipeline {
     triggers {
         // Drives the long-running fuzz-acceptance, differential-full and
         // publish-dry-run stages; GitHub webhooks drive every other build.
+        // The Jenkins job must also be configured to build tag refs (for
+        // example `refs/tags/*`); only those builds can reach the Release stages.
         cron('H */12 * * *')
     }
 
@@ -225,6 +235,56 @@ pipeline {
         stage('python-bindings') {
             steps {
                 pixiRun 'python-tests'
+            }
+        }
+        stage('release-verify') {
+            when {
+                buildingTag()
+            }
+            steps {
+                script {
+                    env.TAG_NAME = releaseTag()
+                    echo "Release verification for ${env.TAG_NAME}"
+                }
+                pixiRun 'release-check --tag "$TAG_NAME"'
+                pixiRun 'publish-dry-run'
+            }
+        }
+        stage('release-artifacts') {
+            when {
+                buildingTag()
+            }
+            steps {
+                pixiRun 'wheels'
+                pixiRun 'c-release-archive'
+                pixiRun 'release-check --tag "$TAG_NAME" --artifacts'
+            }
+        }
+        // `agent none` keeps the approval from holding a Jenkins executor.
+        stage('release-approval') {
+            when {
+                buildingTag()
+            }
+            agent none
+            options {
+                timeout(time: 30, unit: 'MINUTES')
+            }
+            steps {
+                input message: "Publish ${env.TAG_NAME} to crates.io and PyPI?", ok: 'Publish'
+            }
+        }
+        stage('release-publish') {
+            when {
+                buildingTag()
+            }
+            steps {
+                withCredentials([
+                    string(credentialsId: 'crates-io-token', variable: 'CARGO_REGISTRY_TOKEN'),
+                    string(credentialsId: 'pypi-token', variable: 'MATURIN_PYPI_TOKEN'),
+                ]) {
+                    pixiRun 'python tools/publish_crates.py'
+                    pixiRun 'python tools/publish_pypi.py'
+                }
             }
         }
     }

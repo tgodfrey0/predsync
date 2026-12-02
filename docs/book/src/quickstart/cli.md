@@ -1,9 +1,10 @@
 # Command line
 
-The `predsync-compiler` crate provides two commands through the `predsync`
+The `predsync` facade crate provides two commands through the `predsync`
 binary: `schema_check` validates receiver schema sets, and `schema_build`
 generates typed Rust wrappers from them. Both accept hyphenated aliases
-(`schema-check`, `schema-build`).
+(`schema-check`, `schema-build`). Install the tool with
+`cargo install predsync --locked`.
 
 Use the pixi tasks, or call the binary directly with Cargo:
 
@@ -13,10 +14,10 @@ pixi run schema-build --set examples/generated_example/schema/telemetry.yaml --o
 ```
 
 ```sh
-cargo run -p predsync-compiler --bin predsync -- \
+cargo run -p predsync --bin predsync -- \
   schema_check --set examples/schema_sets/alpha --set examples/schema_sets/beta
 
-cargo run -p predsync-compiler --bin predsync -- \
+cargo run -p predsync --bin predsync -- \
   schema_build --set examples/generated_example/schema/telemetry.yaml --out src/telemetry.rs
 ```
 

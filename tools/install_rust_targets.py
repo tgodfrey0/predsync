@@ -2,8 +2,9 @@
 """Install the pinned Rust std libraries for the embedded targets into the pixi sysroot.
 
 Pixi's conda-forge `rust` package ships only the host standard library. The
-embedded and semihosting checks need `thumbv7em-none-eabi` and
-`thumbv7em-none-eabihf`, so this script fetches the matching component tarballs
+embedded, semihosting and aarch64 wheel builds need `thumbv7em-none-eabi`,
+`thumbv7em-none-eabihf` and `aarch64-unknown-linux-gnu`, so this script fetches
+the matching component tarballs
 from static.rust-lang.org and installs them into the active sysroot. It is
 idempotent and caches downloads under `.pixi/rust-targets/`.
 """
@@ -18,7 +19,11 @@ import tarfile
 import urllib.request
 from pathlib import Path, PurePosixPath
 
-TARGETS = ("thumbv7em-none-eabi", "thumbv7em-none-eabihf")
+TARGETS = (
+    "thumbv7em-none-eabi",
+    "thumbv7em-none-eabihf",
+    "aarch64-unknown-linux-gnu",
+)
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".pixi" / "rust-targets"
 

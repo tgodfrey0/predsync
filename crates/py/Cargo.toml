@@ -3,6 +3,7 @@ name = "predsync-py"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description.workspace = true
 readme.workspace = true
 repository.workspace = true
@@ -14,12 +15,10 @@ categories.workspace = true
 [lib]
 name = "predsync"
 crate-type = ["cdylib", "rlib"]
+doc = false
 
 [dependencies]
-predsync-compiler = { version = "0.1.0", path = "../compiler" }
-predsync-core = { version = "0.1.0", path = "../core" }
-predsync-schema = { version = "0.1.0", path = "../schema" }
+predsync-compiler = { version = "=0.1.0-alpha.1", path = "../compiler" }
+predsync-core = { version = "=0.1.0-alpha.1", path = "../core" }
+predsync-schema = { version = "=0.1.0-alpha.1", path = "../schema" }
 pyo3 = { version = "0.30", features = ["abi3-py310", "extension-module"] }
-
-[build-dependencies]
-predsync-compiler = { version = "0.1.0", path = "../compiler" }

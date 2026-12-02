@@ -7,7 +7,15 @@ Versioning.
 
 ## [Unreleased]
 
+<!-- next-version -->
+
 ### Added
+
+- A single `predsync` Rust facade crate with the `predsync` CLI, re-exporting
+  the schema, core and compiler APIs with lockstep exact version pins.
+- A tag-gated Jenkins release pipeline with a manual approval step, idempotent
+  crates.io and PyPI uploads, manylinux x86_64/aarch64 wheels, an sdist and a C
+  release archive.
 
 - A built-in `ewma` predictor for numeric fields, configured with
   `predictor: { type: ewma, alpha: 0.2 }`. It returns a flat exponentially
@@ -57,7 +65,7 @@ Versioning.
 - Guarantee documentation now labels the gap-rule table as a counterfactual
   estimate rather than observed bandwidth.
 
-## [0.1.0] - 2026-11-24
+## [0.1.0-alpha.1] - 2026-11-24
 
 ### Added
 
