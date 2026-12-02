@@ -20,7 +20,7 @@ test-support = []
 [dependencies]
 heapless = "0.8"
 libm = "0.2"
-predsync-schema = { version = "=0.1.0-rc.1", path = "../schema", default-features = false }
+predsync-schema = { version = "=0.1.0-rc.2", path = "../schema", default-features = false }
 
 [dev-dependencies]
 predsync-compiler = { path = "../compiler" }
