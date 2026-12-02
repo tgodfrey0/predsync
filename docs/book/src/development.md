@@ -28,18 +28,16 @@ Specialised tasks cover golden vectors, the Python reference model, C ABI,
 Python bindings, embedded cross-builds, QEMU determinism and fuzzing. The
 [Testing](testing.md) chapter lists them in the order used by CI.
 
-## CI agent requirements
+## CI requirements
 
-The Jenkins `bootstrap` stage installs pixi into `~/.pixi/bin` if it is not
-already on `PATH`, runs `pixi install`, and calls `pixi run rust-targets`. The
-pixi environment provides the pinned Rust toolchain, rustfmt, clippy and the C++
-compiler used by libFuzzer; no `rustup` installation is required on the agent.
-`rust-targets` downloads the matching Rust 1.100.0 standard libraries for
+GitHub Actions uses `prefix-dev/setup-pixi` with the committed `pixi.lock`, so
+the pinned Rust toolchain, rustfmt, clippy, C++ compiler, Python, maturin and
+documentation tools are installed automatically. The `rust-targets` task
+downloads the matching Rust 1.100.0 standard libraries for
 `thumbv7em-none-eabi`, `thumbv7em-none-eabihf` and
-`aarch64-unknown-linux-gnu` into the pixi sysroot. The pixi environment also
-pins Zig for manylinux wheel builds. Only `qemu-system-arm` remains optional:
-the QEMU task falls back to a pinned local download when the emulator is
-absent. The README build badge links to the Jenkins job.
+`aarch64-unknown-linux-gnu` into the pixi sysroot. `qemu-system-arm` is
+installed in the workflow before the QEMU task. The README build badge links to
+the GitHub Actions CI workflow.
 
 ## Documentation build
 
@@ -139,39 +137,46 @@ The dry-run tool:
   repository checkout, proving the path-dependent workspace crates are in it;
 - never uploads anything.
 
-The Jenkins `publish-dry-run` stage runs on the 12-hour timer. Tag builds run
-the same checks in `release-verify` before any upload.
+The scheduled GitHub Actions workflow runs `publish-dry-run` every 12 hours.
+Tag builds run the same checks in `release-verify` before any upload.
 
 ## Tag-driven release
 
-Configure the Jenkins job to build tag refs in addition to `main`, for example
-with a Git refspec including `+refs/tags/*:refs/remotes/origin/tags/*` and a
-branch specifier that includes `refs/tags/*`. Every release stage is gated by
-`buildingTag()`, so timer, webhook and manual branch builds can run CI and dry
-runs but can never reach the publish step.
+The release workflow is `.github/workflows/release.yml`. It runs only on `v*`
+tag pushes, so ordinary branch and pull-request builds can never publish.
 
-For a tag build Jenkins performs:
+The workflow performs:
 
-1. `release-verify` — `release-check` requires an exact tag at `HEAD`, a clean
-   tree, `TAG_NAME == v$(workspace version)` and a matching changelog heading;
-   then `publish-dry-run` runs.
-2. `release-artifacts` — `wheels` cleans `dist/` and builds the sdist plus
-   `manylinux2014` x86_64 and aarch64 abi3 wheels with Zig; `c-release-archive`
-   builds the C tarball; `release-check --artifacts` verifies the exact file
-   set, wheel metadata and archive contents.
-3. `release-approval` — a 30-minute `input` stage with `agent none`, so waiting
-   does not hold a Jenkins executor.
-4. `release-publish` — credentials are bound only inside this stage.
-   `publish_crates.py` checks crates.io for each crate/version, waits for
-   dependencies to become indexed, skips versions already published and
-   publishes the rest in dependency order. `publish_pypi.py` uploads only the
-   expected wheels and sdist with `maturin upload --skip-existing`.
+1. `verify` — `release-check` requires an exact tag at `HEAD`, a clean tree,
+   `TAG_NAME == v$(workspace version)` and a matching changelog heading. It then
+   runs `ci` and `publish-dry-run`.
+2. `build-wheels` — builds the sdist plus the x86_64 and aarch64
+   `manylinux2014` wheels in clean containers.
+3. `build-c-archive` — builds the C header, static library and shared library
+   tarball.
+4. `publish` — waits at the protected GitHub `release` environment for manual
+   approval. Credentials are bound only inside this job. `publish_crates.py`
+   checks crates.io for each crate/version, waits for dependencies to become
+   indexed, skips versions already published and publishes the rest in
+   dependency order. `publish_pypi.py` uploads only the expected wheels and
+   sdist with `maturin upload --skip-existing`.
 
-Create Jenkins string credentials `crates-io-token` and `pypi-token`. The
-first upload needs temporary broad tokens because project-scoped tokens cannot
-be created before the crate or project exists; rotate to scoped tokens after
-the release candidate is live. Duplicate crate versions fail loudly; PyPI
+Configure the repository before the first release:
+
+- add repository secrets `CARGO_REGISTRY_TOKEN` and `MATURIN_PYPI_TOKEN`;
+- create a GitHub Environment named `release`;
+- add required reviewers to that environment;
+- optionally protect `v*` tags.
+
+The first upload needs temporary broad tokens because project-scoped tokens
+cannot be created before the crate or project exists. Rotate to scoped tokens
+after the release candidate is live. Duplicate crate versions fail loudly; PyPI
 uploads can be retried safely.
+
+## Scheduled maintenance
+
+`.github/workflows/scheduled.yml` runs the 30-minute fuzz acceptance stage, the
+full differential trace set and the publishing dry run every 12 hours.
 
 ## C release archive and documentation
 
@@ -189,6 +194,6 @@ C symbols.
 4. Confirm `CHANGELOG.md` names every user-visible change under `Unreleased`.
 5. Confirm generated files are current: `pixi run c-header-check`.
 6. Run `pixi run publish-dry-run` and `pixi run wheels`.
-7. Create the tag with `cargo release`, push it, and wait for the Jenkins
-   approval gate. Smoke-test the release candidate wheels before approving the
-   final `0.1.0` release.
+7. Create the tag with `cargo release`, push it, and wait for the GitHub Actions
+   `release` environment approval gate. Smoke-test the release candidate wheels
+   before approving the final `0.1.0` release.
