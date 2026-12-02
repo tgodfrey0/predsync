@@ -1,6 +1,8 @@
 # predsync
 
 [![CI](https://github.com/tgodfrey0/predsync/actions/workflows/ci.yml/badge.svg)](https://github.com/tgodfrey0/predsync/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/predsync)](https://crates.io/crates/predsync)
+[![PyPI](https://img.shields.io/pypi/v/predsync)](https://pypi.org/project/predsync/)
 
 `predsync` is a deterministic, low-bandwidth protocol for replicating predictor
 state across uncontrolled, lossy, one-way links. It is a codec-shaped library:

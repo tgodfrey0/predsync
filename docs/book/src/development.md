@@ -62,7 +62,9 @@ the 12-hour timer.
 
 On every `v*` tag push, the documentation workflow runs `pixi run docs` and
 publishes the generated `docs/site/` to <https://predsync.tgodfrey.com/> with
-GitHub Pages, so the live site matches the released version. Cloudflare redirects the exact root path to
+GitHub Pages, so the live site matches the released version. The
+`github-pages` environment must allow `v*` tag deployments; configure that in
+the repository's environment protection rules. Cloudflare redirects the exact root path to
 <https://predsync.tgodfrey.com/book/index.html> with a 301. The generated root
 page also carries a client-side redirect and direct links to the
 [Rust API](https://predsync.tgodfrey.com/api/rust/index.html), the

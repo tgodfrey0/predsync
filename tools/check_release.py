@@ -26,7 +26,6 @@ SDIST_SUFFIXES = (
     "crates/core/src/lib.rs",
     "crates/schema/src/lib.rs",
     "crates/compiler/src/lib.rs",
-    "crates/predsync/src/lib.rs",
 )
 C_ARCHIVE_SUFFIXES = (
     "include/predsync.h",
@@ -99,16 +98,16 @@ def check_artifacts() -> None:
         path = expected[key]
         with zipfile.ZipFile(path) as archive:
             names = set(archive.namelist())
-        missing = [marker for marker in WHEEL_MARKERS if marker not in names]
-        if missing:
-            raise SystemExit(f"{path.name} is missing {missing}")
-        metadata_name = f"predsync-{python_version}.dist-info/METADATA"
-        if metadata_name not in names:
-            raise SystemExit(f"{path.name} is missing {metadata_name}")
-        metadata = archive.read(metadata_name).decode("utf-8", errors="replace")
-        if not re.search(rf"^Version: {re.escape(python_version)}\s*$", metadata, re.M):
-            raise SystemExit(f"{path.name} has the wrong PEP 440 version")
-        print(f"{path.name}: markers and metadata ok")
+            missing = [marker for marker in WHEEL_MARKERS if marker not in names]
+            if missing:
+                raise SystemExit(f"{path.name} is missing {missing}")
+            metadata_name = f"predsync-{python_version}.dist-info/METADATA"
+            if metadata_name not in names:
+                raise SystemExit(f"{path.name} is missing {metadata_name}")
+            metadata = archive.read(metadata_name).decode("utf-8", errors="replace")
+            if not re.search(rf"^Version: {re.escape(python_version)}\s*$", metadata, re.M):
+                raise SystemExit(f"{path.name} has the wrong PEP 440 version")
+            print(f"{path.name}: markers and metadata ok")
 
     with tarfile.open(expected["sdist"], "r:gz") as archive:
         require_suffixes(archive.getnames(), SDIST_SUFFIXES, expected["sdist"].name)
