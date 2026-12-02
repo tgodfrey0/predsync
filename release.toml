@@ -5,7 +5,6 @@ shared-version = "predsync"
 dependent-version = "upgrade"
 consolidate-commits = true
 pre-release-commit-message = "chore: release {{version}}"
-pre-release-hook = []
 publish = false
 tag = false
 push = true
