@@ -28,7 +28,7 @@ def uleb128(data: bytes, index: int) -> tuple[int, int]:
 
 def stack_sizes(object_file: Path) -> list[int]:
     text = subprocess.check_output(
-        ["llvm-objdump", "-s", "-j", ".stack_sizes", str(object_file)],
+        ["objdump", "-s", "-j", ".stack_sizes", str(object_file)],
         text=True,
     )
     sizes: list[int] = []
@@ -51,7 +51,7 @@ def stack_sizes(object_file: Path) -> list[int]:
 
 def stack_symbols(object_file: Path) -> list[str]:
     text = subprocess.check_output(
-        ["llvm-readelf", "-r", str(object_file)],
+        ["readelf", "-r", str(object_file)],
         text=True,
     )
     symbols: list[str] = []
