@@ -16,10 +16,10 @@ categories.workspace = true
 crate-type = ["rlib", "staticlib", "cdylib"]
 
 [dependencies]
-predsync-compiler = { version = "=0.1.0-rc.3", path = "../compiler" }
-predsync-core = { version = "=0.1.0-rc.3", path = "../core" }
-predsync-schema = { version = "=0.1.0-rc.3", path = "../schema" }
+predsync-compiler = { version = "=0.1.0-rc.4", path = "../compiler" }
+predsync-core = { version = "=0.1.0-rc.4", path = "../core" }
+predsync-schema = { version = "=0.1.0-rc.4", path = "../schema" }
 
 [build-dependencies]
 cbindgen = "0.29"
-predsync-compiler = { version = "=0.1.0-rc.3", path = "../compiler" }
+predsync-compiler = { version = "=0.1.0-rc.4", path = "../compiler" }

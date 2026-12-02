@@ -258,7 +258,7 @@ checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
 
 [[package]]
 name = "predsync"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-c-abi-tests"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-compiler"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-core",
  "predsync-schema",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-core"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "heapless",
  "libm",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-ffi"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "cbindgen",
  "predsync-compiler",
@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-generated-example"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-py"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -325,18 +325,18 @@ dependencies = [
 
 [[package]]
 name = "predsync-qemu-scenario"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-core",
 ]
 
 [[package]]
 name = "predsync-schema"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 
 [[package]]
 name = "predsync-serial-cobs-example"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-testkit"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "predsync-udp-example"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "predsync-compiler",
  "predsync-core",

@@ -17,7 +17,7 @@ exclude = ["tests/qemu/firmware", "tests/fuzz", "examples/ros2"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 edition = "2024"
 license = "MIT"
 description = "Deterministic low-bandwidth predictor-state synchronisation"
