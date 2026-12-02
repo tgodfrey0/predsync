@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          cache: true
+          frozen: true
+      - name: Verify release metadata
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: pixi run python tools/check_release.py --tag "$TAG_NAME"
+      - name: Run CI
+        run: pixi run ci
+      - name: Run publish dry run
+        run: pixi run publish-dry-run
+
+  build-wheels:
+    name: Build wheels
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          cache: true
+          frozen: true
+      - name: Build wheels
+        run: pixi run wheels
+      - name: Upload wheel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-wheels
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+          if-no-files-found: error
+
+  build-c-archive:
+    name: Build C archive
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          cache: true
+          frozen: true
+      - name: Build C archive
+        run: pixi run c-release-archive
+      - name: Upload C archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-c-archive
+          path: dist/predsync-c-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [verify, build-wheels, build-c-archive]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          cache: true
+          frozen: true
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify artifacts
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: pixi run python tools/check_release.py --tag "$TAG_NAME" --artifacts
+      - name: Publish crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: pixi run python tools/publish_crates.py
+      - name: Publish Python package
+        env:
+          MATURIN_PYPI_TOKEN: ${{ secrets.MATURIN_PYPI_TOKEN }}
+        run: pixi run python tools/publish_pypi.py

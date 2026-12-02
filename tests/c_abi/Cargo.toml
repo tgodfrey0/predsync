@@ -3,6 +3,7 @@ name = "predsync-c-abi-tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 
 [dependencies]
 predsync-ffi = { path = "../../crates/ffi" }

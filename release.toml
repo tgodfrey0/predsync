@@ -1,0 +1,11 @@
+# cargo-release performs version bookkeeping only. Jenkins owns tagging and
+# uploading through the tag-gated Release stages in the Jenkinsfile.
+allow-branch = ["main"]
+shared-version = "predsync"
+dependent-version = "upgrade"
+consolidate-commits = true
+pre-release-commit-message = "chore: release {{version}}"
+publish = false
+tag = false
+push = true
+push-remote = "origin"

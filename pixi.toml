@@ -12,6 +12,7 @@ doxygen = ">=1.18,<2"
 lychee = ">=0.24,<0.25"
 rust = "=1.100.0"
 cxx-compiler = ">=2.0.0,<3"
+zig = "=0.15.2"
 
 [tasks.fmt]
 cmd = "cargo fmt --all -- --check && cargo fmt --manifest-path tests/fuzz/Cargo.toml -- --check && cargo fmt --manifest-path examples/ros2/Cargo.toml -- --check"
@@ -42,11 +43,11 @@ cmd = "python tools/install_rust_targets.py"
 description = "Install the pinned Rust std libraries for the embedded targets into the pixi sysroot"
 
 [tasks.schema-check]
-cmd = "cargo run -p predsync-compiler --bin predsync -- schema_check"
+cmd = "cargo run -p predsync --bin predsync -- schema_check"
 description = "Validate one or more schema sets and print the message-ID table"
 
 [tasks.schema-build]
-cmd = "cargo run -p predsync-compiler --bin predsync -- schema_build"
+cmd = "cargo run -p predsync --bin predsync -- schema_build"
 description = "Generate Rust wrappers from schema sets without a build.rs"
 
 [tasks.embedded-build]
@@ -148,10 +149,6 @@ depends-on = ["python-build"]
 cmd = "python -m unittest discover -s tests/py -p 'test_*.py' -v"
 description = "Replay golden vectors and round-trip tests through the Python bindings"
 
-[tasks.python-wheel]
-cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
-description = "Build the manylinux-compatible abi3 wheel"
-
 [tasks.examples-build]
 cmd = "cargo build -p predsync-udp-example -p predsync-serial-cobs-example"
 description = "Build the Rust host examples"
@@ -197,8 +194,8 @@ cmd = "pdoc --output-directory docs/site/api/python predsync"
 description = "Build Python API documentation from the installed extension"
 
 [tasks.docs-c]
-cmd = "doxygen docs/api/c/Doxyfile"
-description = "Build C ABI documentation from the generated header"
+cmd = "doxygen docs/api/c/Doxyfile && python tools/check_c_docs.py"
+description = "Build C ABI documentation and fail if generated symbols are missing"
 
 [tasks.docs-site]
 depends-on = ["docs-book", "docs-rust", "docs-python", "docs-c"]
@@ -218,9 +215,26 @@ description = "Check local links and fragments in documentation sources and gene
 depends-on = ["docs-doctests", "docs-links"]
 description = "Build all documentation and check local links"
 
+[tasks.python-wheel]
+cmd = "maturin build -m crates/py/Cargo.toml --release --out dist"
+description = "Build the host manylinux-compatible abi3 wheel"
+
+[tasks.wheels]
+depends-on = ["rust-targets"]
+cmd = "python tools/build_wheels.py"
+description = "Clean dist and build the release sdist, x86_64 and aarch64 manylinux wheels"
+
+[tasks.c-release-archive]
+cmd = "python tools/build_c_archive.py"
+description = "Build the C ABI release tarball with the header and native libraries"
+
+[tasks.release-check]
+cmd = "python tools/check_release.py"
+description = "Verify the exact tag, workspace version, changelog and release artefacts"
+
 [tasks.publish-dry-run]
 cmd = "python tools/publish_dry_run.py"
-description = "Build the wheel and run non-destructive package dry runs"
+description = "Build the wheel and sdist and run non-destructive package dry runs"
 
 [tasks.check]
 depends-on = ["fmt", "clippy", "test", "docs", "examples", "no-alloc-entry-tests", "c-header-check", "c-abi", "python-tests", "embedded-build", "no-alloc-stack-usage", "schema-embedded-build", "generated-embedded-build", "qemu-determinism", "reference-tests", "reference-model", "fuzz-build", "fuzz-clippy", "fuzz-tests"]

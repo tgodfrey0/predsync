@@ -1,0 +1,39 @@
+[package]
+name = "predsync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+readme.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["alloc", "compiler"]
+alloc = ["predsync-core/alloc", "predsync-schema/alloc"]
+std = ["predsync-core/std"]
+compiler = ["dep:predsync-compiler", "std"]
+
+[[bin]]
+name = "predsync"
+path = "src/bin/predsync.rs"
+required-features = ["compiler"]
+
+[dependencies]
+predsync-compiler = { version = "=0.1.0-alpha.1", path = "../compiler", optional = true }
+predsync-core = { version = "=0.1.0-alpha.1", path = "../core", default-features = false }
+predsync-schema = { version = "=0.1.0-alpha.1", path = "../schema", default-features = false }
+
+[dev-dependencies]
+serde_yaml = "0.9"
+
+[package.metadata.release]
+tag = true
+tag-name = "v{{version}}"
+tag-message = "chore: release {{version}}"
+pre-release-replacements = [
+  { file = "../../CHANGELOG.md", search = "<!-- next-version -->", replace = "<!-- next-version -->\n\n## [{{version}}] - {{date}}", prerelease = true },
+]

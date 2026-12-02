@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use std::{fs, path::PathBuf, process::Command};
 
 use predsync_compiler::{

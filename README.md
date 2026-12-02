@@ -1,6 +1,6 @@
 # predsync
 
-[![Build Status](https://img.shields.io/jenkins/build?jobUrl=https%3A%2F%2Fjenkins.tgodfrey.com%2Fjob%2FPredsync%2F)](https://jenkins.tgodfrey.com/job/Predsync/)
+[![CI](https://github.com/tgodfrey0/predsync/actions/workflows/ci.yml/badge.svg)](https://github.com/tgodfrey0/predsync/actions/workflows/ci.yml)
 
 `predsync` is a deterministic, low-bandwidth protocol for replicating predictor
 state across uncontrolled, lossy, one-way links. It is a codec-shaped library:
@@ -36,9 +36,13 @@ to `docs/site/`.
 
 ## Rust quickstart
 
+Add the facade crate with `predsync = "=0.1.0"` (or
+`predsync = { version = "=0.1.0", default-features = false, features = ["alloc"] }`
+on embedded hosts). It re-exports schema, core and compiler APIs and installs
+the `predsync` CLI.
+
 ```rust
-use predsync_compiler::parse_schema;
-use predsync_core::{Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
+use predsync::{parse_schema, Decoder, DecoderConfig, Encoder, EncoderConfig, Slot, Value};
 
 const SCHEMA: &str = r#"
 name: telemetry
@@ -110,8 +114,9 @@ pixi run schema-build --set examples/generated_example/schema/telemetry.yaml --o
 ```
 
 The equivalent direct commands use
-`cargo run -p predsync-compiler --bin predsync -- schema_check` and
-`... schema_build`; see [the CLI guide](docs/book/src/quickstart/cli.md).
+`cargo run -p predsync --bin predsync -- schema_check` and
+`... schema_build`. Install the tool with `cargo install predsync --locked`;
+see [the CLI guide](docs/book/src/quickstart/cli.md).
 
 ## Examples
 
