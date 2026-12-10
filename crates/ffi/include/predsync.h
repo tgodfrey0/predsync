@@ -397,6 +397,51 @@ PredsyncStatus predsync_encode(struct PredsyncEncoder *encoder,
                                uint32_t *error);
 
 /**
+ * Encode one frame at a tick index (uses the encoder tick_ns).
+ *
+ * # Safety
+ * All pointers must be valid for the declared lengths.
+ */
+PredsyncStatus predsync_encode_tick(struct PredsyncEncoder *encoder,
+                                    const struct PredsyncValue *values,
+                                    uintptr_t value_count,
+                                    uint64_t tick,
+                                    uint8_t *out,
+                                    uintptr_t out_cap,
+                                    uintptr_t *out_len,
+                                    struct PredsyncEncodeInfo *info,
+                                    uint32_t *error);
+
+/**
+ * Encode one frame using an automatically advancing tick.
+ *
+ * # Safety
+ * All pointers must be valid for the declared lengths.
+ */
+PredsyncStatus predsync_encode_auto(struct PredsyncEncoder *encoder,
+                                    const struct PredsyncValue *values,
+                                    uintptr_t value_count,
+                                    uint8_t *out,
+                                    uintptr_t out_cap,
+                                    uintptr_t *out_len,
+                                    struct PredsyncEncodeInfo *info,
+                                    uint32_t *error);
+
+/**
+ * Create an encoder/decoder pair for one message.
+ *
+ * # Safety
+ * `set` must be a live handle and output pointers writable.
+ */
+PredsyncStatus predsync_codec_pair_new(const struct PredsyncSet *set,
+                                       uintptr_t message_index,
+                                       uint64_t tick_ns,
+                                       uint16_t max_resets,
+                                       uint8_t resync_n,
+                                       struct PredsyncEncoder **out_encoder,
+                                       struct PredsyncDecoder **out_decoder);
+
+/**
  * Construct a decoder for one incoming stream.
  *
  * # Safety

@@ -49,6 +49,7 @@ fn decode_kind(err: &predsync_core::DecodeError) -> &'static str {
     }
 }
 
+#[derive(Clone)]
 struct MessageInfo {
     fields: Vec<FieldSchema>,
     enums: BTreeMap<String, EnumDef>,
@@ -347,6 +348,26 @@ impl PyEncoder {
             .into_pyobject(py)?
             .into_any()
             .unbind())
+    }
+
+    /// Encode at a tick index (uses the encoder tick_ns).
+    fn encode_tick(
+        &mut self,
+        py: Python<'_>,
+        values: &Bound<'_, PyAny>,
+        tick: u64,
+    ) -> PyResult<Py<PyAny>> {
+        let now_ns = tick.saturating_mul(self.encoder.tick_ns());
+        self.encode(py, values, now_ns)
+    }
+
+    /// Encode using an automatically advancing tick.
+    fn encode_auto(&mut self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let now_ns = self
+            .encoder
+            .last_t()
+            .map_or(0, |t| t.saturating_add(self.encoder.tick_ns()));
+        self.encode(py, values, now_ns)
     }
 
     /// The schema text supplied at construction.
@@ -689,6 +710,46 @@ fn decoder_with_registry(
     })
 }
 
+/// Create an encoder/decoder pair for one message.
+#[pyfunction]
+#[pyo3(signature = (schema_yaml, *, message=0, tick_ns=1_000_000, max_resets_per_frame=None, resync_n=3))]
+fn create_codec(
+    schema_yaml: String,
+    message: usize,
+    tick_ns: u64,
+    max_resets_per_frame: Option<u8>,
+    resync_n: u8,
+) -> PyResult<(PyEncoder, PyDecoder)> {
+    let set = parse_schema(&schema_yaml)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?
+        .set;
+    let info = MessageInfo::from_set(&set, message)?;
+    let encoder = Encoder::new(
+        &set,
+        message,
+        EncoderConfig {
+            tick_ns,
+            max_resets_per_frame,
+        },
+    )
+    .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
+    let decoder = Decoder::new(&set, DecoderConfig { resync_n })
+        .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
+    Ok((
+        PyEncoder {
+            schema_yaml: schema_yaml.clone(),
+            info: info.clone(),
+            encoder,
+            _registry: None,
+        },
+        PyDecoder {
+            info,
+            decoder,
+            _registry: None,
+        },
+    ))
+}
+
 /// Python bindings for deterministic low-bandwidth predictor-state sync.
 #[pymodule]
 fn predsync(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -702,5 +763,6 @@ fn predsync(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(install_generated, m)?)?;
     m.add_function(wrap_pyfunction!(encoder_with_registry, m)?)?;
     m.add_function(wrap_pyfunction!(decoder_with_registry, m)?)?;
+    m.add_function(wrap_pyfunction!(create_codec, m)?)?;
     Ok(())
 }

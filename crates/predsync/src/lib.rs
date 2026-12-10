@@ -62,6 +62,31 @@ pub use predsync_compiler::{
     generate_rust_with_options, parse_schema,
 };
 
+/// Create an encoder/decoder pair for one message in a schema set.
+///
+/// This is convenience sugar over `Encoder::new` and `Decoder::new`; the two
+/// engines remain independent and can be moved or configured separately.
+#[cfg(feature = "alloc")]
+pub fn codec_pair(
+    set: &predsync_schema::SchemaSet,
+    message: usize,
+    enc: EncoderConfig,
+    dec: DecoderConfig,
+) -> Result<(Encoder<'static>, Decoder<'static>), ConfigError> {
+    Ok((Encoder::new(set, message, enc)?, Decoder::new(set, dec)?))
+}
+
+/// Alias for [`codec_pair`].
+#[cfg(feature = "alloc")]
+pub fn create_encoder_decoder(
+    set: &predsync_schema::SchemaSet,
+    message: usize,
+    enc: EncoderConfig,
+    dec: DecoderConfig,
+) -> Result<(Encoder<'static>, Decoder<'static>), ConfigError> {
+    codec_pair(set, message, enc, dec)
+}
+
 /// Returns the facade version marker used by the workspace smoke tests.
 pub fn version_marker() -> &'static str {
     env!("CARGO_PKG_VERSION")
