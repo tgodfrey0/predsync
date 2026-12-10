@@ -1185,17 +1185,20 @@ impl<'a, P: PredictorBuilder + 'static> Encoder<'a, P> {
     }
 
     /// Plan at a tick index, converting it with `tick_ns`.
+    #[cfg(feature = "alloc")]
     pub fn plan_tick<'v>(&self, values: &'v [Value], tick: u64) -> Result<Plan<'v>, EncodeError> {
         self.plan(values, tick.saturating_mul(self.tick_ns))
     }
 
     /// Plan using an automatically advancing tick (`last_t + tick_ns`).
+    #[cfg(feature = "alloc")]
     pub fn plan_auto<'v>(&self, values: &'v [Value]) -> Result<Plan<'v>, EncodeError> {
         let now_ns = self.last_t.map_or(0, |t| t.saturating_add(self.tick_ns));
         self.plan(values, now_ns)
     }
 
     /// Plan borrowed values at a tick index.
+    #[cfg(feature = "alloc")]
     pub fn plan_ref_tick<'v>(
         &self,
         values: &'v [crate::ValueRef<'_>],
@@ -1205,6 +1208,7 @@ impl<'a, P: PredictorBuilder + 'static> Encoder<'a, P> {
     }
 
     /// Plan borrowed values using an automatically advancing tick.
+    #[cfg(feature = "alloc")]
     pub fn plan_ref_auto<'v>(
         &self,
         values: &'v [crate::ValueRef<'_>],
