@@ -23,9 +23,9 @@ path = "src/bin/predsync.rs"
 required-features = ["compiler"]
 
 [dependencies]
-predsync-compiler = { version = "=0.1.1", path = "../compiler", optional = true }
-predsync-core = { version = "=0.1.1", path = "../core", default-features = false }
-predsync-schema = { version = "=0.1.1", path = "../schema", default-features = false }
+predsync-compiler = { version = "=0.1.2", path = "../compiler", optional = true }
+predsync-core = { version = "=0.1.2", path = "../core", default-features = false }
+predsync-schema = { version = "=0.1.2", path = "../schema", default-features = false }
 
 [dev-dependencies]
 serde_yaml = "0.9"

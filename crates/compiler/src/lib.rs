@@ -49,7 +49,7 @@ pub use predsync_schema::{
     PredictorParamValue, PredictorSpec, ScalarType, SchemaError, SchemaSet, SyncDefaults,
     ToleranceMode, ToleranceSpec, Warning, WarningKind,
 };
-pub use yaml::parse_schema;
+pub use yaml::{parse_schema, parse_schemas};
 
 /// Returns a fixed value used by the M0 scaffolding smoke test.
 pub fn compiler_smoke_value() -> u8 {

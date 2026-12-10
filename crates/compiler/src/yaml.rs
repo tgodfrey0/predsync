@@ -6,6 +6,7 @@ use predsync_schema::{
     SchemaError, SyncDefaults, ToleranceMode, ToleranceSpec, is_identifier,
 };
 use serde_yaml::{Mapping, Value as Yaml};
+use std::collections::BTreeMap;
 use std::string::String;
 use std::vec::Vec;
 
@@ -29,6 +30,41 @@ pub fn parse_schema(source: &str) -> Result<predsync_schema::ParsedSchema, Schem
         }
         None => vec![parse_message(&root)?],
     };
+    super::validate::validate(messages)
+}
+
+/// Parse multiple single-document YAML sources into one schema set.
+///
+/// This is convenience sugar for applications that keep one message per file.
+/// It merges the messages and re-runs validation, including message-ID collision
+/// checks across all sources.
+pub fn parse_schemas(sources: &[&str]) -> Result<predsync_schema::ParsedSchema, SchemaError> {
+    let mut messages = Vec::new();
+    let mut ids: BTreeMap<u8, String> = BTreeMap::new();
+
+    for source in sources {
+        let parsed = parse_schema(source)?;
+        for message in parsed.set.messages {
+            let qualified = message.qualified_name();
+            match ids.entry(message.id) {
+                std::collections::btree_map::Entry::Occupied(existing) => {
+                    if existing.get() != &qualified {
+                        return Err(SchemaError::Unsupported(format!(
+                            "message ID {} collision: {} and {}",
+                            message.id,
+                            existing.get(),
+                            qualified
+                        )));
+                    }
+                }
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(qualified);
+                }
+            }
+            messages.push(message);
+        }
+    }
+
     super::validate::validate(messages)
 }
 

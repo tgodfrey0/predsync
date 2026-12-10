@@ -1,4 +1,4 @@
-use predsync_compiler::{ParsedSchema, parse_schema};
+use predsync_compiler::{ParsedSchema, parse_schema, parse_schemas};
 use predsync_core::hash::message_id;
 use predsync_schema::{
     FieldSchema, FieldType, MessageSchema, PredictorKind, ScalarType, SchemaError, SchemaSet,
@@ -630,4 +630,12 @@ fn parse_string_and_list_with_max_len() {
     assert_eq!(message.fields[3].max_len, Some(32));
     assert_eq!(message.fields[4].ty, FieldType::String);
     assert_eq!(message.fields[4].max_len, Some(64));
+}
+
+#[test]
+fn parse_schemas_merges_single_message_documents() {
+    let a = "name: alpha\nfields:\n  - name: x\n    type: u8\n";
+    let b = "name: beta\nfields:\n  - name: y\n    type: u8\n";
+    let parsed = parse_schemas(&[a, b]).unwrap();
+    assert_eq!(parsed.set.messages.len(), 2);
 }

@@ -59,7 +59,7 @@ pub use predsync_schema::{
 #[cfg(feature = "compiler")]
 pub use predsync_compiler::{
     Builder, CodegenError, GeneratedC, generate_c, generate_python, generate_rust,
-    generate_rust_with_options, parse_schema,
+    generate_rust_with_options, parse_schema, parse_schemas,
 };
 
 /// Create an encoder/decoder pair for one message in a schema set.
