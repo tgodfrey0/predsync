@@ -1174,6 +1174,88 @@ impl<'a, P: PredictorBuilder + 'static> Encoder<'a, P> {
         self.commit(plan, out)
     }
 
+    /// Nanoseconds per tick configured for this encoder.
+    pub fn tick_ns(&self) -> u64 {
+        self.tick_ns
+    }
+
+    /// Plan at a tick index, converting it with `tick_ns`.
+    pub fn plan_tick<'v>(
+        &self,
+        values: &'v [Value],
+        tick: u64,
+    ) -> Result<Plan<'v>, EncodeError> {
+        self.plan(values, tick.saturating_mul(self.tick_ns))
+    }
+
+    /// Plan using an automatically advancing tick (`last_t + tick_ns`).
+    pub fn plan_auto<'v>(&self, values: &'v [Value]) -> Result<Plan<'v>, EncodeError> {
+        let now_ns = self.last_t.map_or(0, |t| t.saturating_add(self.tick_ns));
+        self.plan(values, now_ns)
+    }
+
+    /// Plan borrowed values at a tick index.
+    pub fn plan_ref_tick<'v>(
+        &self,
+        values: &'v [crate::ValueRef<'_>],
+        tick: u64,
+    ) -> Result<Plan<'v>, EncodeError> {
+        self.plan_ref(values, tick.saturating_mul(self.tick_ns))
+    }
+
+    /// Plan borrowed values using an automatically advancing tick.
+    pub fn plan_ref_auto<'v>(
+        &self,
+        values: &'v [crate::ValueRef<'_>],
+    ) -> Result<Plan<'v>, EncodeError> {
+        let now_ns = self.last_t.map_or(0, |t| t.saturating_add(self.tick_ns));
+        self.plan_ref(values, now_ns)
+    }
+
+    /// Encode at a tick index, converting it with `tick_ns`.
+    #[cfg(feature = "alloc")]
+    pub fn encode_tick(
+        &mut self,
+        values: &[Value],
+        tick: u64,
+        out: &mut [u8],
+    ) -> Result<EncodeInfo, EncodeError> {
+        self.encode(values, tick.saturating_mul(self.tick_ns), out)
+    }
+
+    /// Encode using an automatically advancing tick (`last_t + tick_ns`).
+    #[cfg(feature = "alloc")]
+    pub fn encode_auto(
+        &mut self,
+        values: &[Value],
+        out: &mut [u8],
+    ) -> Result<EncodeInfo, EncodeError> {
+        let now_ns = self.last_t.map_or(0, |t| t.saturating_add(self.tick_ns));
+        self.encode(values, now_ns, out)
+    }
+
+    /// Encode borrowed values at a tick index.
+    #[cfg(feature = "alloc")]
+    pub fn encode_ref_tick(
+        &mut self,
+        values: &[crate::ValueRef<'_>],
+        tick: u64,
+        out: &mut [u8],
+    ) -> Result<EncodeInfo, EncodeError> {
+        self.encode_ref(values, tick.saturating_mul(self.tick_ns), out)
+    }
+
+    /// Encode borrowed values using an automatically advancing tick.
+    #[cfg(feature = "alloc")]
+    pub fn encode_ref_auto(
+        &mut self,
+        values: &[crate::ValueRef<'_>],
+        out: &mut [u8],
+    ) -> Result<EncodeInfo, EncodeError> {
+        let now_ns = self.last_t.map_or(0, |t| t.saturating_add(self.tick_ns));
+        self.encode_ref(values, now_ns, out)
+    }
+
     /// State hash of each predictor, in predictor-field order.
     pub fn state_hashes(&self) -> impl Iterator<Item = u64> + '_ {
         self.predictors.as_slice().iter().map(move |state| {
