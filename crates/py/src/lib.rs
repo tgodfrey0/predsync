@@ -362,11 +362,7 @@ impl PyEncoder {
     }
 
     /// Encode using an automatically advancing tick.
-    fn encode_auto(
-        &mut self,
-        py: Python<'_>,
-        values: &Bound<'_, PyAny>,
-    ) -> PyResult<Py<PyAny>> {
+    fn encode_auto(&mut self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let now_ns = self
             .encoder
             .last_t()

@@ -1185,11 +1185,7 @@ impl<'a, P: PredictorBuilder + 'static> Encoder<'a, P> {
     }
 
     /// Plan at a tick index, converting it with `tick_ns`.
-    pub fn plan_tick<'v>(
-        &self,
-        values: &'v [Value],
-        tick: u64,
-    ) -> Result<Plan<'v>, EncodeError> {
+    pub fn plan_tick<'v>(&self, values: &'v [Value], tick: u64) -> Result<Plan<'v>, EncodeError> {
         self.plan(values, tick.saturating_mul(self.tick_ns))
     }
 
