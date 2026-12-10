@@ -1161,6 +1161,12 @@ fn generate_python_message(
     }
     out.push('\n');
 
+    let _ = writeln!(out, "    @classmethod");
+    let _ = writeln!(out, "    def from_decoded(cls, decoded):");
+    let _ = writeln!(out, "        \"\"\"Build a message from a decoded frame.\"\"\"");
+    let _ = writeln!(out, "        return cls.from_values(decoded.values())");
+    out.push('\n');
+
     let _ = writeln!(out, "    def __eq__(self, other):");
     let _ = writeln!(out, "        if type(other) is not type(self):");
     let _ = writeln!(out, "            return NotImplemented");
