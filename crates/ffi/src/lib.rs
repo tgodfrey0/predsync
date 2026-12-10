@@ -720,6 +720,172 @@ pub unsafe extern "C" fn predsync_encode(
     })
 }
 
+/// Encode one frame at a tick index (uses the encoder tick_ns).
+///
+/// # Safety
+/// All pointers must be valid for the declared lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_encode_tick(
+    encoder: *mut PredsyncEncoder,
+    values: *const PredsyncValue,
+    value_count: usize,
+    tick: u64,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+    info: *mut PredsyncEncodeInfo,
+    error: *mut u32,
+) -> PredsyncStatus {
+    guard(|| {
+        if encoder.is_null()
+            || (value_count > 0 && values.is_null())
+            || out.is_null()
+            || out_len.is_null()
+        {
+            return PredsyncStatus::NullPointer;
+        }
+        let encoder = unsafe { &mut *encoder };
+        let inputs = if value_count == 0 {
+            &[][..]
+        } else {
+            unsafe { slice::from_raw_parts(values, value_count) }
+        };
+        let mut decoded_values = Vec::with_capacity(value_count);
+        for input in inputs {
+            decoded_values.push(ffi_try!(value_from_ffi(input)));
+        }
+        let buffer = unsafe { slice::from_raw_parts_mut(out, out_cap) };
+        match encoder.encoder.encode_tick(&decoded_values, tick, buffer) {
+            Ok(result) => {
+                unsafe {
+                    *out_len = result.len;
+                    if !info.is_null() {
+                        *info = PredsyncEncodeInfo {
+                            len: result.len,
+                            n_reset: result.n_reset,
+                            n_included: result.n_included,
+                            n_predicted: result.n_predicted,
+                            n_refresh: result.n_refresh,
+                        };
+                    }
+                    if !error.is_null() {
+                        *error = 0;
+                    }
+                }
+                PredsyncStatus::Ok
+            }
+            Err(failure) => {
+                if !error.is_null() {
+                    unsafe { *error = encode_error_code(&failure) };
+                }
+                PredsyncStatus::EncodeError
+            }
+        }
+    })
+}
+
+/// Encode one frame using an automatically advancing tick.
+///
+/// # Safety
+/// All pointers must be valid for the declared lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_encode_auto(
+    encoder: *mut PredsyncEncoder,
+    values: *const PredsyncValue,
+    value_count: usize,
+    out: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+    info: *mut PredsyncEncodeInfo,
+    error: *mut u32,
+) -> PredsyncStatus {
+    guard(|| {
+        if encoder.is_null()
+            || (value_count > 0 && values.is_null())
+            || out.is_null()
+            || out_len.is_null()
+        {
+            return PredsyncStatus::NullPointer;
+        }
+        let encoder = unsafe { &mut *encoder };
+        let inputs = if value_count == 0 {
+            &[][..]
+        } else {
+            unsafe { slice::from_raw_parts(values, value_count) }
+        };
+        let mut decoded_values = Vec::with_capacity(value_count);
+        for input in inputs {
+            decoded_values.push(ffi_try!(value_from_ffi(input)));
+        }
+        let buffer = unsafe { slice::from_raw_parts_mut(out, out_cap) };
+        match encoder.encoder.encode_auto(&decoded_values, buffer) {
+            Ok(result) => {
+                unsafe {
+                    *out_len = result.len;
+                    if !info.is_null() {
+                        *info = PredsyncEncodeInfo {
+                            len: result.len,
+                            n_reset: result.n_reset,
+                            n_included: result.n_included,
+                            n_predicted: result.n_predicted,
+                            n_refresh: result.n_refresh,
+                        };
+                    }
+                    if !error.is_null() {
+                        *error = 0;
+                    }
+                }
+                PredsyncStatus::Ok
+            }
+            Err(failure) => {
+                if !error.is_null() {
+                    unsafe { *error = encode_error_code(&failure) };
+                }
+                PredsyncStatus::EncodeError
+            }
+        }
+    })
+}
+
+/// Create an encoder/decoder pair for one message.
+///
+/// # Safety
+/// `set` must be a live handle and output pointers writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn predsync_codec_pair_new(
+    set: *const PredsyncSet,
+    message_index: usize,
+    tick_ns: u64,
+    max_resets: u16,
+    resync_n: u8,
+    out_encoder: *mut *mut PredsyncEncoder,
+    out_decoder: *mut *mut PredsyncDecoder,
+) -> PredsyncStatus {
+    guard(|| {
+        if set.is_null() || out_encoder.is_null() || out_decoder.is_null() {
+            return PredsyncStatus::NullPointer;
+        }
+        let set = unsafe { &*set };
+        let config = EncoderConfig {
+            tick_ns,
+            max_resets_per_frame: (max_resets != 0xffff).then_some(max_resets as u8),
+        };
+        let encoder = match Encoder::new(&set.set, message_index, config) {
+            Ok(encoder) => encoder,
+            Err(_) => return PredsyncStatus::InvalidValue,
+        };
+        let decoder = match Decoder::new(&set.set, DecoderConfig { resync_n }) {
+            Ok(decoder) => decoder,
+            Err(_) => return PredsyncStatus::InvalidValue,
+        };
+        unsafe {
+            *out_encoder = Box::into_raw(Box::new(PredsyncEncoder { encoder }));
+            *out_decoder = Box::into_raw(Box::new(PredsyncDecoder { decoder }));
+        }
+        PredsyncStatus::Ok
+    })
+}
+
 /// Construct a decoder for one incoming stream.
 ///
 /// # Safety
