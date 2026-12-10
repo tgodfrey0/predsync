@@ -1179,6 +1179,11 @@ impl<'a, P: PredictorBuilder + 'static> Encoder<'a, P> {
         self.tick_ns
     }
 
+    /// Last accepted encoder time, if any.
+    pub fn last_t(&self) -> Option<u64> {
+        self.last_t
+    }
+
     /// Plan at a tick index, converting it with `tick_ns`.
     pub fn plan_tick<'v>(
         &self,
