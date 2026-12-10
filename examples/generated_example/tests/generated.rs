@@ -18,7 +18,8 @@ fn generated_struct_roundtrips_through_encoder_decoder() {
         samples: alloc::vec![7, 8, 9],
     };
 
-    let (mut encoder, mut decoder) = Telemetry::codec_pair(&set, EncoderConfig::default(), DecoderConfig { resync_n: 1 }).unwrap();
+    let mut encoder = Encoder::new(&set, Telemetry::MESSAGE_INDEX, EncoderConfig::default()).unwrap();
+    let mut decoder = Decoder::new(&set, DecoderConfig { resync_n: 1 }).unwrap();
 
     for tick in 0..3u64 {
         let (frame, _) = original.encode_tick(&mut encoder, tick).unwrap();
