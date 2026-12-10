@@ -90,6 +90,8 @@ fn generate_message(
         &generate_schema_ref(message, set, message_index)?,
         4,
     ));
+    let _ = writeln!(out, "    /// Schema-order message index of this message.");
+    let _ = writeln!(out, "    pub const MESSAGE_INDEX: usize = {message_index};");
     for (index, field) in message.fields.iter().enumerate() {
         let _ = writeln!(out, "    /// Schema-order index of field `{}`.", field.name);
         let _ = writeln!(
@@ -931,6 +933,15 @@ fn generate_message_methods(
         "        let message = Self::from_decoded(&decoded).ok_or(predsync_core::DecodeError::Malformed)?;"
     );
     let _ = writeln!(out, "        Ok((message, decoded))");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "    /// Create an encoder/decoder pair for this message.");
+    let _ = writeln!(out, "    pub fn codec_pair(");
+    let _ = writeln!(out, "        set: &predsync_core::schema::SchemaSet,");
+    let _ = writeln!(out, "        enc: predsync_core::EncoderConfig,");
+    let _ = writeln!(out, "        dec: predsync_core::DecoderConfig,");
+    let _ = writeln!(out, "    ) -> Result<(predsync_core::Encoder<'static>, predsync_core::Decoder<'static>), predsync_core::ConfigError> {{");
+    let _ = writeln!(out, "        Ok((predsync_core::Encoder::new(set, MESSAGE_INDEX, enc)?, predsync_core::Decoder::new(set, dec)?))");
     let _ = writeln!(out, "    }}");
 
     let _ = writeln!(out, "}}");
