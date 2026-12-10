@@ -1,5 +1,5 @@
 # No-alloc core stack usage (thumbv7em-none-eabihf)
-# objects: 67 (predsync_core-f6787a6bb36262bd)
+# objects: 67 (predsync_core-fab13c03e13e950a)
 functions_measured: 541
 max_stack_bytes: 10688
 stack_bytes_histogram:
@@ -54,7 +54,7 @@ stack_bytes_histogram:
   1576: 1
   10688: 1
 largest_functions:
-  10688: _RNvNtCs77c[...]
+  10688: _RNvNtCslOr[...]
   1576: _RNvMNtNtCs[...]
   1568: _RNvMNtNtCs[...]
   1568: _RNvMNtNtCs[...]
