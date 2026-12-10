@@ -120,6 +120,10 @@ fn generate_message(
     let _ = writeln!(out, "    }}");
     out.push_str(&indent(&generate_impl(message, &structure)?, 4));
     out.push_str(&indent(
+        &generate_message_methods(message, &structure, message_index),
+        4,
+    ));
+    out.push_str(&indent(
         &generate_predictor_set(message, custom_predictors)?,
         4,
     ));
@@ -806,6 +810,77 @@ fn generate_impl(message: &MessageSchema, structure: &str) -> Result<String, Cod
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out, "}}");
     Ok(out)
+}
+
+fn generate_message_methods(message: &MessageSchema, structure: &str, message_index: usize) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "impl {structure} {{");
+
+    let _ = writeln!(out, "    /// Rebuild a message from a decoded frame.");
+    let _ = writeln!(out, "    pub fn from_decoded(decoded: &predsync_core::Decoded) -> Option<Self> {{");
+    let _ = writeln!(
+        out,
+        "        let values: alloc::vec::Vec<predsync_core::Value> = decoded.fields.iter().map(|field| field.value.clone()).collect();"
+    );
+    let _ = writeln!(out, "        Self::from_values(&values)");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "    /// Encode this message, returning frame bytes and encode info.");
+    let _ = writeln!(out, "    pub fn encode<P>(");
+    let _ = writeln!(out, "        &self,");
+    let _ = writeln!(out, "        encoder: &mut predsync_core::Encoder<'_, P>,");
+    let _ = writeln!(out, "        now_ns: u64,");
+    let _ = writeln!(out, "    ) -> Result<(alloc::vec::Vec<u8>, predsync_core::EncodeInfo), predsync_core::EncodeError>");
+    let _ = writeln!(out, "    where P: predsync_core::encoder::PredictorBuilder + 'static,");
+    let _ = writeln!(out, "    {{");
+    let _ = writeln!(out, "        let values = self.to_values();");
+    let _ = writeln!(out, "        let plan = encoder.plan(&values, now_ns)?;");
+    let _ = writeln!(out, "        let mut frame = alloc::vec![0u8; plan.len];");
+    let _ = writeln!(out, "        let info = encoder.commit(plan, &mut frame)?;");
+    let _ = writeln!(out, "        frame.truncate(info.len);");
+    let _ = writeln!(out, "        Ok((frame, info))");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "    /// Encode this message at a tick index (uses encoder tick_ns).");
+    let _ = writeln!(out, "    pub fn encode_tick<P>(");
+    let _ = writeln!(out, "        &self,");
+    let _ = writeln!(out, "        encoder: &mut predsync_core::Encoder<'_, P>,");
+    let _ = writeln!(out, "        tick: u64,");
+    let _ = writeln!(out, "    ) -> Result<(alloc::vec::Vec<u8>, predsync_core::EncodeInfo), predsync_core::EncodeError>");
+    let _ = writeln!(out, "    where P: predsync_core::encoder::PredictorBuilder + 'static,");
+    let _ = writeln!(out, "    {{");
+    let _ = writeln!(out, "        self.encode(encoder, tick.saturating_mul(encoder.tick_ns()))");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "    /// Encode this message using an automatically advancing tick.");
+    let _ = writeln!(out, "    pub fn encode_auto<P>(");
+    let _ = writeln!(out, "        &self,");
+    let _ = writeln!(out, "        encoder: &mut predsync_core::Encoder<'_, P>,");
+    let _ = writeln!(out, "    ) -> Result<(alloc::vec::Vec<u8>, predsync_core::EncodeInfo), predsync_core::EncodeError>");
+    let _ = writeln!(out, "    where P: predsync_core::encoder::PredictorBuilder + 'static,");
+    let _ = writeln!(out, "    {{");
+    let _ = writeln!(out, "        let now_ns = encoder.last_t().map_or(0, |t| t.saturating_add(encoder.tick_ns()));");
+    let _ = writeln!(out, "        self.encode(encoder, now_ns)");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "    /// Decode a frame into this message type.");
+    let _ = writeln!(out, "    pub fn decode<P>(");
+    let _ = writeln!(out, "        decoder: &mut predsync_core::Decoder<'_, P>,");
+    let _ = writeln!(out, "        frame: &[u8],");
+    let _ = writeln!(out, "    ) -> Result<(Self, predsync_core::Decoded), predsync_core::DecodeError>");
+    let _ = writeln!(out, "    where P: predsync_core::encoder::PredictorBuilder + 'static,");
+    let _ = writeln!(out, "    {{");
+    let _ = writeln!(out, "        let decoded = decoder.feed(frame)?;");
+    let _ = writeln!(out, "        if decoded.message_index != {message_index} {{");
+    let _ = writeln!(out, "            return Err(predsync_core::DecodeError::UnknownMessage);");
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "        let message = Self::from_decoded(&decoded).ok_or(predsync_core::DecodeError::Malformed)?;");
+    let _ = writeln!(out, "        Ok((message, decoded))");
+    let _ = writeln!(out, "    }}");
+
+    let _ = writeln!(out, "}}");
+    let _ = message;
+    out
 }
 
 fn rust_field_type(ty: &FieldType, enums: &[EnumDef]) -> Result<String, CodegenError> {
