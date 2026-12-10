@@ -83,7 +83,7 @@ same expression and target.
 
 ## Release metadata
 
-The root `README.md`, `LICENSE` and `CHANGELOG.md` are the public release front
+The root `README.md` and `LICENSE` are the public release front
 door. The crates.io set is `predsync-schema`, `predsync-core`,
 `predsync-compiler` and the `predsync` facade. Those four crates pin each other
 with exact versions so a facade release cannot resolve against an incompatible

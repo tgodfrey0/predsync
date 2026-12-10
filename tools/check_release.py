@@ -60,14 +60,7 @@ def check_tag(requested: str | None) -> str:
     status = git("status", "--porcelain", "--untracked-files=all")
     if status:
         raise SystemExit(f"working tree is not clean:\n{status}")
-    heading = re.compile(
-        rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\s*$",
-        re.MULTILINE,
-    )
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    if heading.search(changelog) is None:
-        raise SystemExit(f"CHANGELOG.md has no heading for {version}")
-    print(f"release tag {tag}, version {version}, changelog heading ok")
+    print(f"release tag {tag}, version {version}, changelog not required")
     return version
 
 

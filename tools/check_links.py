@@ -24,7 +24,7 @@ def lychee(*arguments: str) -> None:
 
 
 def source_documents() -> list[str]:
-    paths = [ROOT / "README.md", ROOT / "CHANGELOG.md"]
+    paths = [ROOT / "README.md"]
     paths.extend(sorted((ROOT / "docs" / "book" / "src").rglob("*.md")))
     paths.extend(sorted((ROOT / "examples").rglob("*.md")))
     return [str(path.relative_to(ROOT)) for path in paths if path.is_file()]

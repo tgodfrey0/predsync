@@ -35,5 +35,5 @@ tag = true
 tag-name = "v{{version}}"
 tag-message = "chore: release {{version}}"
 pre-release-replacements = [
-  { file = "../../CHANGELOG.md", search = "<!-- next-version -->", replace = "<!-- next-version -->\n\n## [{{version}}] - {{date}}", prerelease = true },
+
 ]

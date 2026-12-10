@@ -150,7 +150,7 @@ def check_sdist(directory: Path) -> None:
 def main() -> int:
     if shutil.which("cargo") is None or shutil.which("maturin") is None:
         raise SystemExit("cargo and maturin must be available in the pixi environment")
-    for path in ("LICENSE", "README.md", "CHANGELOG.md"):
+    for path in ("LICENSE", "README.md"):
         if not (ROOT / path).is_file():
             raise SystemExit(f"missing release metadata: {path}")
     workspace_version()
